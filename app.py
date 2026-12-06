@@ -1246,6 +1246,24 @@ def get_component(packed_html):
     prompt_text = "$('#questionPrompt').textContent=q.prompt"
     assert frontend.count(prompt_text) == 1
     frontend = frontend.replace(prompt_text, "$('#questionPrompt').innerHTML=promptHtml(q)")
+    # 問題を解いている間はサーバーへ送らず（Streamlitの再実行で画面が暗くなるため）、
+    # 単元終了後・結果/メニュー画面・アプリが裏に回ったときにまとめて送る。記録自体は端末に毎回保存される。
+    # AIヒント（assist）は従来どおりすぐ送る。
+    sync_patches = [
+        ('// Spatial puzzles use the same answer',
+         "function cmDeferSync(){return view==='question'&&!document.hidden}\n// Spatial puzzles use the same answer"),
+        ("if(!server.configured||!ready||busy||eventBusy||Date.now()<nextSync||!identity||!navigator.onLine)return;",
+         "if(!server.configured||!ready||busy||eventBusy||Date.now()<nextSync||!identity||!navigator.onLine||cmDeferSync())return;"),
+        ("if(server.configured&&outbox.length&&!eventBusy&&Date.now()>=legacyRetryAt)",
+         "if(server.configured&&outbox.length&&!eventBusy&&Date.now()>=legacyRetryAt&&!cmDeferSync())"),
+        ("if(!info.ready||!info.graduation_credential||eventBusy)return;",
+         "if(!info.ready||!info.graduation_credential||eventBusy||cmDeferSync())return;"),
+        ("const batch=rows.slice(0,25).map(r=>r.event)", "const batch=rows.slice(0,100).map(r=>r.event)"),
+        ("getAll(unacked?learner+'|pending':learner,unacked?25:undefined)", "getAll(unacked?learner+'|pending':learner,unacked?100:undefined)"),
+    ]
+    for before, after in sync_patches:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
@@ -2162,7 +2180,7 @@ def cm_int(v,low=0,high=31536000000,nullable=False):
     if type(v) is not int or not low<=v<=high:raise ValueError('invalid integer measurement')
 def cm_validate_events(events,profile,learner,question_versions=None):
     question_versions = CM_QUESTION_VERSIONS if question_versions is None else question_versions
-    if not isinstance(events,list) or len(events)>25:raise ValueError('invalid batch size')
+    if not isinstance(events,list) or len(events)>100:raise ValueError('invalid batch size')
     clean=[]
     required={
       'session_started':['menu_id','category_id','difficulty_id','progression_group_id','mode','original_mode','planned_question_count','settings_snapshot','trigger','plan_item_id','parent_attempt_id','local_learner_id','identity_link_version'],
@@ -2355,7 +2373,7 @@ def cm_practice_history(config,profile,session,request=requests.request):
     return clean
 
 def cm_sync_question_versions(config, events, session, request):
-    if not isinstance(events, list) or len(events) > 25:
+    if not isinstance(events, list) or len(events) > 100:
         raise ValueError('invalid batch size')
     requested = {e.get('content_version') for e in events if isinstance(e, dict)}
     if any(not isinstance(v, str) or not re.fullmatch(r'geometry\.course\.[0-9a-f]{20}', v) for v in requested):
@@ -3361,7 +3379,7 @@ for _question in BANK:
 
 def main():
     st.set_page_config(page_title='chokomana_ずけいのアトリエ',page_icon='🔷',layout='centered')
-    st.markdown('<style>.block-container{padding-top:1rem;padding-bottom:0;max-width:820px}header[data-testid="stHeader"]{background:transparent}[data-testid="stMainBlockContainer"]{padding-left:.4rem;padding-right:.4rem}</style>',unsafe_allow_html=True)
+    st.markdown('<style>[data-stale="true"],.stale-element{opacity:1!important;transition:none!important}.block-container{padding-top:1rem;padding-bottom:0;max-width:820px}header[data-testid="stHeader"]{background:transparent}[data-testid="stMainBlockContainer"]{padding-left:.4rem;padding-right:.4rem}</style>',unsafe_allow_html=True)
     try:config=cloud_config()
     except ValueError as exc:st.error(str(exc));config=None
     state=st.session_state.setdefault('geometry_state',{})
