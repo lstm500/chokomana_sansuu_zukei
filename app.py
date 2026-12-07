@@ -1277,6 +1277,9 @@ def get_component(packed_html):
     for before, after in unit_patches:
         assert frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
+    # 1回のチャレンジ（苦手克服も）は10問。
+    assert frontend.count('const SESSION_QUESTIONS=4;') == 1
+    frontend = frontend.replace('const SESSION_QUESTIONS=4;', 'const SESSION_QUESTIONS=10;', 1)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
@@ -1318,12 +1321,12 @@ def cm_build_catalog(bank,session_size=6):
         questions.append({'question_id':qid,'question_family_id':'geometry.'+family,'skill_ids':[skill],'menu_ids':['geometry.level.'+q['level']],'difficulty_id':q['level'],'difficulty_axes':{'course_level':q['level'],'parameters':q['params']},'content_hash':content_hash,'assessment_method':'automatic','response_format':'choice','correct_answer_spec':{'choice_id':semantic['correct'],'evaluator_version':('geometry.partition.v1' if family=='circle_partition' else 'geometry.choice.v12')},'choice_ids':sorted(choices),'choice_count':len(choices),'passage_id':None,'related_material_id':'geometry.figure.'+cm_hash({'visual':q['visual'],'params':q['params']})[:24],'is_generated':True,'generator_id':'geometry.course_bank','generator_version':('19' if family=='circle_partition' else '18' if family=='triangle_tiles' and session_size==6 else '17' if family in BEGINNER_LABS else '12'),'instance_parameters':q['params'],'is_active':True,'snapshot':snapshot,'solution_version':'geometry.hints.'+cm_hash(q['hints'])[:16]})
         meta[q['id']]={'question_id':qid,'question_family_id':'geometry.'+family,'skill_ids':[skill],'menu_id':'geometry.level.'+q['level'],'choice_order':[cm_choice_id(c) for c in q['choices']],'related_material_id':questions[-1]['related_material_id']}
         skills[skill]={'skill_id':skill,'label':q['skill'],'parent_skill_id':None,'category_id':q['learning']['category'],'definition':q['learning']['discovery'],'observation_rule':'選択回答の正誤と、回答前に表示した支援を別に記録する。理由回答は未取得。探索操作だけで理解済みと判定しない。','prerequisite_skill_ids':None,'progression_group_id':'geometry.course','difficulty_axes':{'course_level':q['level']},'is_active':True}
-    version='geometry.course.'+cm_hash({'questions':sorted(questions,key=lambda q:q['question_id']),'menu_schema':('13-provisional180s-review1to4' if session_size==4 else '18-provisional270s-six-question-sessions'),'launch_url':setting('GEOMETRY_APP_URL') or None})[:20]
+    version='geometry.course.'+cm_hash({'questions':sorted(questions,key=lambda q:q['question_id']),'menu_schema':('13-provisional180s-review1to4' if session_size==4 else '19-provisional450s-ten-question-sessions' if session_size==10 else '18-provisional270s-six-question-sessions'),'launch_url':setting('GEOMETRY_APP_URL') or None})[:20]
     entries=[]
     def add(kind,eid,payload):entries.append(dict(schema_version=1,source_app='geometry',entry_type=kind,entry_id=eid,content_version=version,payload=payload))
     for order,(level,definition) in enumerate(LEVELS.items(),1):
         ids=sorted({m['skill_ids'][0] for qid,m in meta.items() if BY_ID[qid]['level']==level})
-        add('menu','geometry.level.'+level,{'menu_id':'geometry.level.'+level,'label':definition['name'],'category_id':'geometry','category_label':'図形','difficulty_id':level,'difficulty_label':definition['name'],'difficulty_order':order,'progression_group_id':'geometry.course','skill_ids':ids,'prerequisite_skill_ids':None,'mode_options':['challenge','review'],'question_count_default':session_size,'question_count_options':([1,2,3,4] if session_size==4 else [6]),'estimated_duration_ms':session_size*45000,'duration_basis':'provisional','duration_sample_count':0,'duration_estimate_note':f'{session_size}問×45秒の運用上の仮設定。実測値・科学的推奨時間ではない。','next_menu_ids':(['geometry.level.'+list(LEVELS)[order]] if order<len(LEVELS) else []),'age_min':None,'age_max':None,'age_basis':None,'launch_url':setting('GEOMETRY_APP_URL') or None,'supports_direct_launch':False,'selection_instructions':'チャレンジまたは苦手克服を選び、級を選択する。','is_active':True,'available_skill_ids':ids})
+        add('menu','geometry.level.'+level,{'menu_id':'geometry.level.'+level,'label':definition['name'],'category_id':'geometry','category_label':'図形','difficulty_id':level,'difficulty_label':definition['name'],'difficulty_order':order,'progression_group_id':'geometry.course','skill_ids':ids,'prerequisite_skill_ids':None,'mode_options':['challenge','review'],'question_count_default':session_size,'question_count_options':([1,2,3,4] if session_size==4 else list(range(1,11)) if session_size==10 else [6]),'estimated_duration_ms':session_size*45000,'duration_basis':'provisional','duration_sample_count':0,'duration_estimate_note':f'{session_size}問×45秒の運用上の仮設定。実測値・科学的推奨時間ではない。','next_menu_ids':(['geometry.level.'+list(LEVELS)[order]] if order<len(LEVELS) else []),'age_min':None,'age_max':None,'age_basis':None,'launch_url':setting('GEOMETRY_APP_URL') or None,'supports_direct_launch':False,'selection_instructions':'チャレンジまたは苦手克服を選び、級を選択する。','is_active':True,'available_skill_ids':ids})
     for skill,p in sorted(skills.items()):add('skill',skill,p)
     for q in questions:add('question',q['question_id'],q)
     for m in meta.values():m['content_version']=version
@@ -2180,7 +2183,8 @@ _net_volume['learning'].update(goal='展開図から体積', operation='バー�
     hint_steps=[dict(text=text, focus='底の面と高さ') for text in _net_volume_hints])
 BANK.append(_net_volume)
 BY_ID.update({q['id']: q for q in BANK})
-CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_build_catalog(BANK, 4)
+# 1回のチャレンジは10問（2026-12-07）。
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_build_catalog(BANK, 10)
 CM_QUESTIONS = {e['entry_id']:e['payload'] for e in CM_CATALOG if e['entry_type']=='question'}
 CM_CATALOG_HISTORY += CM_CATALOG
 CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
@@ -2465,7 +2469,7 @@ def cm_try_stamp(config,profile,attempt_id,request=requests.request):
     starts=[r for r in rows if r['event_type']=='session_started'];ends=[r for r in rows if r['event_type']=='session_ended' and r['payload'].get('status')=='completed']
     if len(starts)!=1 or not ends or starts[0]['payload'].get('mode') not in ('challenge','review'):return False
     start=starts[0]['payload'];total=start['planned_question_count'];items={r['occurrence_id']:r for r in rows if r['event_type']=='item_presented' and r['payload'].get('retry_index')==0 and r['payload'].get('parent_occurrence_id') is None}
-    if not 1<=total<=6 or len(items)!=total or {i['payload']['position'] for i in items.values()}!=set(range(1,total+1)):return False
+    if not 1<=total<=10 or len(items)!=total or {i['payload']['position'] for i in items.values()}!=set(range(1,total+1)):return False
     answers={}
     for r in rows:
         if r['event_type']=='response_submitted' and r['occurrence_id'] in items and r['payload'].get('response_index')==1:answers.setdefault(r['occurrence_id'],[]).append(r)
