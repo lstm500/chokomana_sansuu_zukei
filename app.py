@@ -1224,6 +1224,40 @@ function drawPentagonComparison(poly, line, label) {
 '''
 
 
+CM_LEVEL_GATES={'advanced':'intermediate','expert':'advanced','master':'expert'}
+CM_LEVEL_GATE_ROUNDS=10
+CM_LEVEL_GATE_RATE=0.9
+
+def cm_level_gates(config,profile,request=requests.request):
+    """上級以上の鍵。ひとつ下の級の「チャレンジ」直近10回の平均正答率が90%をこえたら開く。"""
+    gates={key:{'locked':True,'previous':prev,'count':0,'average':None,'status':'unlinked'} for key,prev in CM_LEVEL_GATES.items()}
+    if not config or not profile:return gates
+    stamps=cm_rest(config,'GET','/rest/v1/chokomana_stamps',request,params={'profile_id':'eq.'+profile,'source_app':'eq.geometry','difficulty':'in.('+','.join(sorted(set(CM_LEVEL_GATES.values())))+')','select':'attempt_id,difficulty,correct_count,total_count,category_label,finished_at','order':'finished_at.desc','limit':'80'}) or []
+    stamps=[r for r in stamps if r.get('category_label')!='QA' and isinstance(r.get('correct_count'),int) and isinstance(r.get('total_count'),int) and r['total_count']>0]
+    modes={}
+    ids=[r['attempt_id'] for r in stamps if r.get('attempt_id')]
+    if ids:
+        rows=cm_rest(config,'GET','/rest/v1/chokomana_learning_events',request,params={'profile_id':'eq.'+profile,'source_app':'eq.geometry','event_type':'eq.session_started','attempt_id':'in.('+','.join(ids)+')','select':'attempt_id,mode:payload->>original_mode'}) or []
+        modes={r['attempt_id']:r.get('mode') for r in rows}
+    for key,prev in CM_LEVEL_GATES.items():
+        recent=[r for r in stamps if r['difficulty']==prev and modes.get(r['attempt_id'])=='challenge'][:CM_LEVEL_GATE_ROUNDS]
+        average=sum(r['correct_count']/r['total_count'] for r in recent)/len(recent) if recent else None
+        unlocked=len(recent)>=CM_LEVEL_GATE_ROUNDS and average is not None and average>CM_LEVEL_GATE_RATE
+        gates[key]={'locked':not unlocked,'previous':prev,'count':len(recent),'average':None if average is None else round(average,4),'status':'checked'}
+    return gates
+
+LEVEL_GATE_JS_PATCHES=[
+ ("window.addEventListener('message',event=>{if(event.source!==parent||event.data.type!=='streamlit:render')return;const a=event.data.args||{};cmPlanLaunchVersion",
+  "let LEVEL_GATES={};\nfunction gateLocked(key){return !calculationChallenge&&!!LEVEL_GATES[key]?.locked}\nfunction gateNote(key){const g=LEVEL_GATES[key]||{},prev=LEVELS[g.previous]?.name||'ひとつ下の級';if(g.status!=='checked')return 'ちょこまなから ひらくと、きろくを たしかめて 鍵が あくよ。';const avg=g.average==null?'まだ なし':Math.round(g.average*100)+'%';return `${prev}の チャレンジ 直近10回の 平均が 90%を こえると ひらくよ（いま ${Math.min(g.count,10)}/10回・平均 ${avg}）`}\nwindow.addEventListener('message',event=>{if(event.source!==parent||event.data.type!=='streamlit:render')return;const a=event.data.args||{};cmPlanLaunchVersion"),
+ ("LEVELS=a.levels||LEVELS;","LEVELS=a.levels||LEVELS;LEVEL_GATES=a.level_gates||LEVEL_GATES;"),
+ ("return `<button class=\"topic\" data-topic=\"${key}\" ${!count?'disabled':''}><span><strong>${esc(level.name)}</strong>${description}</span><b>${count}問<br>見方 ${mastered}/${families.size}</b></button>`;",
+  "const locked=gateLocked(key);return `<button class=\"topic\" data-topic=\"${key}\" ${!count||locked?'disabled':''}><span><strong>${locked?'🔒 ':''}${esc(level.name)}</strong>${description}${locked?`<small>${esc(gateNote(key))}</small>`:''}</span><b>${count}問<br>見方 ${mastered}/${families.size}</b></button>`;"),
+ ("<p class=\"quiet\">級はこのアプリ独自の目安です。どの級からでも始められます。</p>",
+  "<p class=\"quiet\">${calculationChallenge?'級はこのアプリ独自の目安です。どの級からでも始められます。':'級はこのアプリ独自の目安です。上級・特級・名人は、ひとつ下の級のチャレンジ直近10回の平均が90%をこえると選べます。'}</p>"),
+ ("function start(k){topic=k;","function start(k){if(gateLocked(k)){navigate('menu');return}topic=k;"),
+]
+
+
 @st.cache_resource
 def get_component(packed_html):
     frontend = __import__('zlib').decompress(__import__('base64').b64decode(packed_html)).decode()
@@ -1333,6 +1367,10 @@ document.addEventListener('click',e=>{
         ('scrollQuestionTop();speak(q.prompt)}', 'scrollQuestionTop();cmSpeakPrompt()}'),
     ]
     for before, after in gate_patches:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
+    # 上級・特級・名人は、ひとつ下の級のチャレンジ直近10回の平均正答率が90%をこえるまで鍵をかける（計算チャレンジは対象外）。
+    for before, after in LEVEL_GATE_JS_PATCHES:
         assert frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
     # 1回のチャレンジ（苦手克服も）は10問。
@@ -3474,7 +3512,13 @@ def main():
         state['response']['learning']={**identity,**state['response'].get('learning',{}),'linked':True,'profile_id':identity['profile_id']}
     plan_profile=identity.get('profile_id') or state.get('response',{}).get('learning',{}).get('profile_id')
     plan_launch=cm_verified_plan_assignment(state,plan_profile,'geometry',lambda p:cm_rest(config,'GET','/rest/v1/chokomana_launch_tickets',params=p)) if config else None
-    event=get_component(PACKED_HTML)(ux_server_records=state.get('ux_records',[])[-150:],ux_launch={'trace_id':state.get('learning_launch_marker','')[:16],'status':'verified' if plan_profile else 'waiting_identity','menu_id':(plan_launch or {}).get('menu_id',''),'stage':'assignment_ready' if plan_launch else 'assignment_pending'},graduation_result=(state.get('graduation_result') if (state.get('graduation_result') or {}).get('profile_id')==plan_profile else None),plan_launch=plan_launch,bank=BANK,topics=TOPICS,levels=LEVELS,response=state['response'],learning_info={'content_version':CM_CONTENT_VERSION,'question_meta':CM_META,'launch_marker':state.get('learning_launch_marker')},key='geometry_atelier_'+state.get('learning_launch_marker','standalone')[:16],default=None)
+    if config and plan_profile and (state.get('level_gates_profile')!=plan_profile or state.get('level_gates_dirty')):
+        try:
+            state['level_gates']=cm_level_gates(config,plan_profile);state['level_gates_profile']=plan_profile;state['level_gates_dirty']=False
+        except (requests.RequestException,ValueError,TypeError,KeyError) as exc:
+            gx_record('level_gates','error',error_type=type(exc).__name__)
+    level_gates=state.get('level_gates') if plan_profile and state.get('level_gates_profile')==plan_profile else cm_level_gates(None,None)
+    event=get_component(PACKED_HTML)(level_gates=level_gates,ux_server_records=state.get('ux_records',[])[-150:],ux_launch={'trace_id':state.get('learning_launch_marker','')[:16],'status':'verified' if plan_profile else 'waiting_identity','menu_id':(plan_launch or {}).get('menu_id',''),'stage':'assignment_ready' if plan_launch else 'assignment_pending'},graduation_result=(state.get('graduation_result') if (state.get('graduation_result') or {}).get('profile_id')==plan_profile else None),plan_launch=plan_launch,bank=BANK,topics=TOPICS,levels=LEVELS,response=state['response'],learning_info={'content_version':CM_CONTENT_VERSION,'question_meta':CM_META,'launch_marker':state.get('learning_launch_marker')},key='geometry_atelier_'+state.get('learning_launch_marker','standalone')[:16],default=None)
     if isinstance(event,dict) and event.get('action')=='graduation_sync':
         if event.get('request_id')!=state.get('graduation_last_request'):
             state['graduation_last_request']=event.get('request_id');state['graduation_result']=cm_geometry_graduation_sync(event,state,config);st.rerun()
@@ -3488,6 +3532,7 @@ def main():
             state['response']=process_event(event,state,config)
             gx_record('component_response','ok' if state['response'].get('ok') else 'error',stage=str(event.get('type','unknown')),duration_ms=round((time.perf_counter()-began)*1000,2))
             if event.get('type') in ('assist','learning_sync') and previous_message:state['response']['message']=previous_message
+            if (state['response'].get('learning') or {}).get('stamp_ack'):state['level_gates_dirty']=True
         except (ValueError,TypeError,KeyError,AttributeError) as exc:
             gx_record('component_response','error',stage=str(event.get('type','unknown')),error_type=type(exc).__name__)
             state['response']={'request_id':event.get('request_id'),'configured':bool(config),'ok':False,'message':'同期する記録を確認できません。再読み込みしてください。'}
