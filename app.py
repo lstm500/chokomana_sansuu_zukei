@@ -1278,6 +1278,63 @@ def get_component(packed_html):
     for before, after in unit_patches:
         assert frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
+    # 問題文の読み上げを最後まで聞くまで、答えの選択肢はえらべない（読み上げOFF・音量0・非対応端末では制限しない）。
+    # 同じ問題を再チャレンジするときは、一度最後まで聞いていれば制限しない。
+    prompt_gate_js = r'''
+var cmPromptGate={id:null,heard:true};
+function cmPromptGateLocked(){return view==='question'&&cmPromptGate.id!==null&&!cmPromptGate.heard&&settings.voice&&settings.volume>0&&('speechSynthesis' in window)}
+function cmPromptGateApply(){
+ if(!settings.voice&&cmPromptGate.id!==null)cmPromptGate.heard=true;
+ const locked=cmPromptGateLocked(),app=document.getElementById('app');
+ if(app)app.classList.toggle('cm-prompt-locked',locked);
+ document.querySelectorAll('[data-choice]').forEach(b=>b.setAttribute('aria-disabled',String(locked)));
+ const note=document.getElementById('cmPromptNote');if(note)note.hidden=!locked;
+}
+function cmSpeakPrompt(){
+ const q=current(),id=q.id+'|'+index;
+ if(cmPromptGate.id!==id)cmPromptGate={id,heard:false};
+ cmPromptGateApply();
+ speak(q.prompt,()=>{if(cmPromptGate.id===id){cmPromptGate.heard=true;cmPromptGateApply()}});
+}
+document.addEventListener('click',e=>{
+ if(!e.target.closest||!e.target.closest('[data-choice]')||!cmPromptGateLocked())return;
+ e.preventDefault();e.stopPropagation();
+ const note=document.getElementById('cmPromptNote');if(note){note.hidden=false;note.classList.remove('cm-flash');void note.offsetWidth;note.classList.add('cm-flash')}
+},true);
+'''
+    gate_patches = [
+        ('</head>',
+         '<style>.cm-prompt-locked [data-choice]{opacity:.45;cursor:not-allowed}'
+         '#cmPromptNote{margin:4px 0 8px;font-weight:700;color:#8a5a00}'
+         '#cmPromptNote.cm-flash{animation:cmFlash .6s}@keyframes cmFlash{0%,100%{transform:none}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}</style></head>'),
+        ('let speechGeneration=0,speechTimer=null;', prompt_gate_js + 'let speechGeneration=0,speechTimer=null;'),
+        # speak(text, done): done は最後の文まで読み終えたとき（読み上げできないときはすぐ）に呼ぶ。
+        ('function speak(text){', 'function speak(text,done){'),
+        ("stopVoice();if(!settings.voice||!('speechSynthesis' in window)||settings.volume===0)return;",
+         "stopVoice();if(!settings.voice||!('speechSynthesis' in window)||settings.volume===0){if(done)done();return}"),
+        ('if(generation!==speechGeneration||!settings.voice||i>=parts.length)return;',
+         'if(generation!==speechGeneration)return;if(!settings.voice||i>=parts.length){clearTimeout(silentTimer);if(done)done();return}'),
+        ("u.onstart=()=>{if(generation===speechGeneration)geometryLearning.audioStart()};",
+         "u.onstart=()=>{voiced=true;if(generation===speechGeneration)geometryLearning.audioStart()};"),
+        # 端末で音声が出ない（エラー・開始しない）ときは、選択肢がえらべないままにならないよう解除する。
+        ("u.onerror=()=>{if(generation===speechGeneration)geometryLearning.audioEnd()};",
+         "u.onerror=()=>{if(generation===speechGeneration){geometryLearning.audioEnd();clearTimeout(silentTimer);if(done)done()}};"),
+        ('const parts=spoken.match(',
+         "let voiced=false;const silentTimer=done?setTimeout(()=>{if(generation===speechGeneration&&!voiced)done()},4000):null;const parts=spoken.match("),
+        ('<h3 class="answer-title">答えをえらぼう</h3>',
+         '<h3 class="answer-title">答えをえらぼう</h3><p id="cmPromptNote" role="status" hidden>🔊 もんだいを さいごまで きいたら えらべるよ</p>'),
+        ('setupStaticPlay();syncLearningControls()}', 'setupStaticPlay();syncLearningControls();cmPromptGateApply()}'),
+        ("$('#geometryReplay').disabled=!settings.voice;",
+         "$('#geometryReplay').disabled=!settings.voice;if(typeof cmPromptGateApply==='function')cmPromptGateApply();"),
+        ('function navigate(v){cancelAnimationFrame(anim);stopVoice();',
+         'function navigate(v){cancelAnimationFrame(anim);stopVoice();cmPromptGate.id=null;'),
+        ('scrollQuestionTop();speak(current().prompt)}', 'scrollQuestionTop();cmSpeakPrompt()}'),
+        ("speak(current().prompt);else", "cmSpeakPrompt();else"),
+        ('scrollQuestionTop();speak(q.prompt)}', 'scrollQuestionTop();cmSpeakPrompt()}'),
+    ]
+    for before, after in gate_patches:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
     # 1回のチャレンジ（苦手克服も）は10問。
     assert frontend.count('const SESSION_QUESTIONS=4;') == 1
     frontend = frontend.replace('const SESSION_QUESTIONS=4;', 'const SESSION_QUESTIONS=10;', 1)
