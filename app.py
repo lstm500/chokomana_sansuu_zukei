@@ -1259,7 +1259,8 @@ def get_component(packed_html):
         ("if(!info.ready||!info.graduation_credential||eventBusy)return;",
          "if(!info.ready||!info.graduation_credential||eventBusy||cmDeferSync())return;"),
         ("const batch=rows.slice(0,25).map(r=>r.event)", "const batch=rows.slice(0,100).map(r=>r.event)"),
-        ("getAll(unacked?learner+'|pending':learner,unacked?25:undefined)", "getAll(unacked?learner+'|pending':learner,unacked?100:undefined)"),
+        # 未送信分は全件を取り出して発生順に並べてから先頭100件を送る（IndexedDBはevent_id順なので、件数指定で取ると古い記録が後回しになる）。
+        ("getAll(unacked?learner+'|pending':learner,unacked?25:undefined)", "getAll(unacked?learner+'|pending':learner)"),
     ]
     for before, after in sync_patches:
         assert frontend.count(before) == 1, before
