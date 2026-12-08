@@ -1287,6 +1287,61 @@ def _geometry_interval_merge_frontend(frontend):
     return frontend
 
 
+CM_PREVIEW_HEAD_JS = r"""<script>
+// 確認モード（みまもりの「むずかしい」から開いたとき）。この画面では端末にも記録を残さない。
+(function(){const re=/[?&]cm_preview=[0-9a-fA-F-]{36}(?:&|#|$)/;let on=false;try{on=re.test(window.parent.location.search)}catch(e){}try{on=on||re.test(document.referrer||'')}catch(e){}
+ window.CM_PREVIEW=on;if(!on)return;
+ function mem(){const m=new Map();return{get length(){return m.size},key(i){return Array.from(m.keys())[i]??null},getItem(k){k=String(k);return m.has(k)?m.get(k):null},setItem(k,v){m.set(String(k),String(v))},removeItem(k){m.delete(String(k))},clear(){m.clear()}}}
+ const ls=mem(),ss=mem();
+ try{Object.defineProperty(window,'localStorage',{value:ls,configurable:true});Object.defineProperty(window,'sessionStorage',{value:ss,configurable:true});Object.defineProperty(window,'indexedDB',{value:undefined,configurable:true})}catch(e){}
+ window.CM_PREVIEW_SAFE=window.localStorage===ls;
+})();
+</script>"""
+
+GEOMETRY_PREVIEW_JS = r"""<style>.cm-preview-banner{position:sticky;top:0;z-index:1300;background:#fff1c9;color:#6b4b00;border-bottom:1px solid #e2c56d;padding:6px 12px;font-size:14px;font-weight:700;text-align:center}.cm-preview-banner rt,.cm-preview-end rt{font-size:.55em}.cm-preview .cm-difficult-bar,.cm-preview .cm-save-panel,.cm-preview .cm-grad-sync-status,.cm-preview #syncStatus,.cm-preview [data-cm-review]{display:none!important}.cm-preview-end{text-align:center;padding:24px 8px}.cm-preview-end h2{line-height:2.1}</style>
+<script>
+(function(){
+ if(!window.CM_PREVIEW)return;
+ document.documentElement.classList.add('cm-preview');
+ let args=null,startedFor=null;
+ const ruby=s=>String(s).replace(/\{([^|{}]+)\|([^{}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>');
+ const banner=document.createElement('div');banner.className='cm-preview-banner';banner.setAttribute('role','status');
+ banner.innerHTML=ruby('{確認|かくにん}モード：この{問題|もんだい}は{記録|きろく}されません');document.body.prepend(banner);
+ cmGraduationInterrupt=typeof cmGraduationInterrupt==='function'?function(){return false}:undefined;
+ const baseRender=render;
+ function panel(text,retry){const app=document.getElementById('app');if(!app)return;
+  app.innerHTML='<section class="cm-preview-end"><h2>'+ruby(text)+'</h2>'+(retry?'<button type="button" class="primary" id="cmPreviewRetry">'+ruby('もう{一度|いちど} この{問題|もんだい}')+'</button>':'')+'</section>';
+  const b=document.getElementById('cmPreviewRetry');if(b)b.onclick=()=>{startedFor=null;go()};
+  const h=document.getElementById('homeBtn');if(h)h.hidden=true}
+ render=function(){
+  if(view==='question')return baseRender.apply(this,arguments);
+  if(!window.CM_PREVIEW_SAFE)return panel('この{画面|がめん}では{確認|かくにん}モードを{使|つか}えません。',false);
+  if(!args)return panel('{問題|もんだい}を{読|よ}み{込|こ}んでいます…',false);
+  if(!args.found)return panel('この{問題|もんだい}は{見|み}つかりませんでした。',false);
+  if(startedFor)return panel('{確認|かくにん}が{終|お}わりました（{記録|きろく}はされていません）。',true);
+  return panel('{問題|もんだい}を{準備|じゅんび}しています…',false)};
+ function go(){
+  if(!window.CM_PREVIEW_SAFE||!args||!args.found||!booted||startedFor===args.id)return;
+  const q=BANK.find(x=>x.id===args.bank_id);startedFor=args.id;
+  if(!q){args={...args,found:false};render();return}
+  mode='learn';calculationChallenge=!!q.is_calculation;topic=q.topic;queue=[q];index=0;round=[];newQuestion();
+ }
+ window.addEventListener('message',e=>{if(e.source!==parent||e.data?.type!=='streamlit:render')return;
+  const p=e.data.args?.preview_question;if(!p)return;if(!args||args.id!==p.id)args=p;
+  queueMicrotask(()=>{if(startedFor!==args.id){if(args.found)go();else render()}});
+ });
+})();
+</script>"""
+
+def _geometry_preview_frontend(frontend):
+    """みまもりの「むずかしい」一覧から開いた1問を、記録せずに解ける確認モード。"""
+    head = '<html lang="ja"><head><meta charset="utf-8">'
+    assert frontend.count(head) == 1
+    frontend = frontend.replace(head, head + CM_PREVIEW_HEAD_JS, 1)
+    end = frontend.rindex('</body>')
+    return frontend[:end] + GEOMETRY_PREVIEW_JS + frontend[end:]
+
+
 @st.cache_resource
 def get_component(packed_html):
     frontend = __import__('zlib').decompress(__import__('base64').b64decode(packed_html)).decode()
@@ -1407,6 +1462,7 @@ document.addEventListener('click',e=>{
     frontend = frontend.replace('const SESSION_QUESTIONS=4;', 'const SESSION_QUESTIONS=10;', 1)
     frontend = _geometry_interval_merge_frontend(frontend)
     frontend = _mic_raw_frontend(frontend)
+    frontend = _geometry_preview_frontend(frontend)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
@@ -3533,12 +3589,72 @@ for _question in BANK:
     _question['prompt_ruby'] = _ruby_annotate(_question['prompt'], _RUBY_D)
 
 
+CM_PREVIEW_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+def cm_preview_request(config, state):
+    """みまもりの「むずかしい」一覧から ?cm_preview=<その記録のID> で開かれたときの問題。
+    確認モードでは学習者の確認・履歴の読み込み・記録をいっさい行わない。"""
+    raw = str(st.query_params.get('cm_preview') or '').strip().lower()
+    if not CM_PREVIEW_ID_RE.fullmatch(raw):
+        return None
+    cached = state.get('cm_preview_row')
+    if isinstance(cached, dict) and cached.get('id') == raw:
+        return cached
+    row = {'id': raw, 'found': False}
+    if not config:
+        return row
+    try:
+        data = cm_rest(config, 'GET', '/rest/v1/cm_watch_difficulties',
+                       params={'id': 'eq.' + raw, 'source_app': 'eq.geometry',
+                               'select': 'question_id,menu_id,snapshot', 'limit': '1'})
+    except Exception:
+        return row
+    if data:
+        row.update(data[0], found=True)
+    state['cm_preview_row'] = row
+    return row
+
+
+def cm_preview_args(preview):
+    snap = preview.get('snapshot') if isinstance(preview.get('snapshot'), dict) else {}
+    q = snap.get('question') if isinstance(snap.get('question'), dict) else {}
+    bank_id = str(q.get('id') or '')
+    return {'id': preview['id'], 'found': bool(preview.get('found')) and any(x.get('id') == bank_id for x in BANK), 'bank_id': bank_id}
+
+
+def main_preview(config, state, preview):
+    """確認モード：1問だけ表示する。保存・記録・学習者の確認は行わない（AIヒントだけ使える）。"""
+    message = '確認モード（記録されません）'
+    response = state.setdefault('response', {'configured': False, 'ok': True, 'message': message})
+    event = get_component(PACKED_HTML)(
+        level_gates=cm_level_gates(None, None), ux_server_records=[], ux_launch={'trace_id': '', 'status': 'preview', 'menu_id': '', 'stage': 'preview'},
+        graduation_result=None, plan_launch=None, bank=BANK, topics=TOPICS, levels=LEVELS, response=response,
+        learning_info={'content_version': CM_CONTENT_VERSION, 'question_meta': CM_META, 'launch_marker': None},
+        preview_question=cm_preview_args(preview), key='geometry_atelier_preview', default=None)
+    if not isinstance(event, dict) or event.get('request_id') == state.get('last_request'):
+        return
+    state['last_request'] = event.get('request_id')
+    request_id = valid_uuid(event.get('request_id'))
+    reply = {'request_id': request_id, 'configured': False, 'ok': True, 'message': message}
+    if event.get('type') == 'assist':
+        try:
+            reply['assist'] = thinking_assist(event, state)
+        except (ValueError, TypeError, KeyError):
+            reply['ok'] = False
+    state['response'] = reply
+    st.rerun()
+
+
 def main():
     st.set_page_config(page_title='chokomana_ずけいのアトリエ',page_icon='🔷',layout='centered')
     st.markdown('<style>[data-stale="true"],.stale-element{opacity:1!important;transition:none!important}.block-container{padding-top:1rem;padding-bottom:0;max-width:820px}header[data-testid="stHeader"]{background:transparent}[data-testid="stMainBlockContainer"]{padding-left:.4rem;padding-right:.4rem}</style>',unsafe_allow_html=True)
     try:config=cloud_config()
     except ValueError as exc:st.error(str(exc));config=None
     state=st.session_state.setdefault('geometry_state',{})
+    preview=cm_preview_request(config,state)
+    if preview:
+        main_preview(config,state,preview)
+        return
     cm_capture_plan_ticket(state)
     ticket=st.query_params.get('cm_launch')
     if ticket and isinstance(ticket,str):
