@@ -1258,6 +1258,24 @@ LEVEL_GATE_JS_PATCHES=[
 ]
 
 
+def _geometry_interval_merge_frontend(frontend):
+    """学習時間の記録（time_interval_closed）は1問ごとにまとめる。
+    1問につき「回答時間（問題表示→回答）」1件と「回答後（正誤・解説）」1件。
+    考える・操作・読み上げなどの状態切り替えや10秒ごとの保存では区切らない。
+    非表示・一時停止など除外時間は、従来どおり別の区間として記録する（時間の合計は変わらない）。"""
+    patches = [
+        (" function closeClock(){\n  if(!clock||!context)return;const perf=performance.now(),elapsed=Math.max(0,Math.round(perf-clock.perf)),end=clock.wall+elapsed,drift=Math.abs(Date.now()-end)>5000;\n  if(!elapsed){clock={...clock,perf,wall:end};return}\n  const excluded={hidden:0,explicit_pause:0,blocking_wait:0};if(clock.exclusion)excluded[clock.exclusion]=elapsed;\n  const active=clock.exclusion?0:elapsed;if(context.item)context.item.active_ms+=active;\n  emit('time_interval_closed',{phase:clock.phase,start_at:new Date(clock.wall).toISOString(),end_at:new Date(end).toISOString(),elapsed_ms:elapsed,active_ms:active,excluded_ms:excluded,exclusion_reason:clock.exclusion||null,timing_quality:drift?'partial':context.partial?'partial':'complete',window_instance_id:windowId,substep_id:null,clock_drift_detected:drift});clock={...clock,perf,wall:end};\n }\n", " let cmPend=null;\n  // まとめ中の区間を1件の記録として送る。\n function cmFlushClock(){\n  const p=cmPend;cmPend=null;if(!p||!context||p.attempt!==context.attempt_id)return;\n  const elapsed=p.end-p.start,excluded={hidden:0,explicit_pause:0,blocking_wait:0};if(p.exclusion)excluded[p.exclusion]=elapsed;\n  emit('time_interval_closed',{phase:p.phase,start_at:new Date(p.start).toISOString(),end_at:new Date(p.end).toISOString(),elapsed_ms:elapsed,active_ms:p.exclusion?0:elapsed,excluded_ms:excluded,exclusion_reason:p.exclusion,timing_quality:'complete',window_instance_id:windowId,substep_id:null,clock_drift_detected:false},{occurrence_id:p.occ,question_id:p.qid});\n }\n  // 区間を閉じるが、同じ問題・同じ段階（回答前／回答後）・同じ除外理由なら前の区間につなげる。\n function cmCloseSegment(){\n  if(!clock||!context)return;const perf=performance.now(),elapsed=Math.max(0,Math.round(perf-clock.perf)),end=clock.wall+elapsed,drift=Math.abs(Date.now()-end)>5000;\n  if(!elapsed){clock={...clock,perf,wall:end};return}\n  const start=clock.wall,ex=clock.exclusion||null,rawPhase=clock.phase,active=ex?0:elapsed,it=context.item;if(it)it.active_ms+=active;\n  clock={...clock,perf,wall:end};\n  if(drift||context.partial){\n   cmFlushClock();const excluded={hidden:0,explicit_pause:0,blocking_wait:0};if(ex)excluded[ex]=elapsed;\n   emit('time_interval_closed',{phase:rawPhase,start_at:new Date(start).toISOString(),end_at:new Date(end).toISOString(),elapsed_ms:elapsed,active_ms:active,excluded_ms:excluded,exclusion_reason:ex,timing_quality:'partial',window_instance_id:windowId,substep_id:null,clock_drift_detected:drift});return;\n  }\n  const ph=ex||!it?rawPhase:(it.response_index>0?'feedback':'answering'),key=(ex||'active')+'|'+ph+'|'+(it?.occurrence_id||'');\n  if(cmPend&&cmPend.key===key&&start-cmPend.end>=0&&start-cmPend.end<50){cmPend.end=end;return}\n  cmFlushClock();cmPend={key,attempt:context.attempt_id,phase:ph,exclusion:ex,occ:it?.occurrence_id||null,qid:it?.question_id||null,start,end};\n }\n  // 区切りの場面（回答・次の問題・中断・終了など）では、まとめ中の区間も送る。\n function closeClock(){cmCloseSegment();cmFlushClock();}\n"),
+        (" function phase(value){if(!context||!context.item||view!=='question')return;closeClock();",
+         " function phase(value){if(!context||!context.item||view!=='question')return;cmCloseSegment();"),
+        ("setInterval(()=>{resultCheckpoint();if(context){closeClock();snapshot();",
+         "setInterval(()=>{resultCheckpoint();if(context){cmCloseSegment();snapshot();"),
+    ]
+    for old, new in patches:
+        assert frontend.count(old) == 1, old[:80]
+        frontend = frontend.replace(old, new, 1)
+    return frontend
+
+
 @st.cache_resource
 def get_component(packed_html):
     frontend = __import__('zlib').decompress(__import__('base64').b64decode(packed_html)).decode()
@@ -1376,6 +1394,7 @@ document.addEventListener('click',e=>{
     # 1回のチャレンジ（苦手克服も）は10問。
     assert frontend.count('const SESSION_QUESTIONS=4;') == 1
     frontend = frontend.replace('const SESSION_QUESTIONS=4;', 'const SESSION_QUESTIONS=10;', 1)
+    frontend = _geometry_interval_merge_frontend(frontend)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
@@ -1429,6 +1448,18 @@ def cm_build_catalog(bank,session_size=6):
     return version,entries,meta
 
 # Only the current 120-question BANK is catalogued. LEGACY_BANK stays in the original store.
+# 教材カタログの組み立ては1回の再描画で13回あり重い（0.3秒前後）。入力は app.py の内容だけで決まるため、
+# 同じ app.py なら「何回目の呼び出しか」ごとに結果をプロセス内で使い回す（結果は読み取り専用で使われている）。
+_cm_build_catalog_raw=cm_build_catalog
+_CM_CATALOG_STAMP=(Path(__file__).stat().st_mtime_ns,Path(__file__).stat().st_size)
+_cm_catalog_calls=[0]
+@st.cache_resource(max_entries=64,show_spinner=False)
+def _cm_build_catalog_memo(stamp,ordinal,session_size,_bank):
+    return _cm_build_catalog_raw(_bank,session_size)
+def cm_build_catalog(bank,session_size=6):
+    _cm_catalog_calls[0]+=1
+    return _cm_build_catalog_memo(_CM_CATALOG_STAMP,_cm_catalog_calls[0],session_size,bank)
+
 CM_PREVIOUS_VERSION,CM_PREVIOUS_CATALOG,CM_PREVIOUS_META=cm_build_catalog([q for q in CM_V17_BANK if q['family'] not in BEGINNER_LABS],4)
 CM_V17_VERSION,CM_V17_CATALOG,CM_V17_META=cm_build_catalog(CM_V17_BANK,4)
 CM_CONTENT_VERSION,CM_CATALOG,CM_META=cm_build_catalog(BANK)
