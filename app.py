@@ -1258,6 +1258,17 @@ LEVEL_GATE_JS_PATCHES=[
 ]
 
 
+
+# マイクの音声処理（エコー除去・雑音除去・自動音量調整）は使わない。Androidでは処理を入れると通話用のマイクに
+# 切り替わり、声が極端に小さく録音される（2026-12-08 ことばのテストで確認：処理あり最大-39dB／なし-6.5dB）。
+MIC_RAW_OLD = "getUserMedia({audio:true});const mime="
+MIC_RAW_NEW = "getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});const mime="
+
+
+def _mic_raw_frontend(frontend):
+    assert frontend.count(MIC_RAW_OLD) == 1, 'mic recorder hook'
+    return frontend.replace(MIC_RAW_OLD, MIC_RAW_NEW, 1)
+
 def _geometry_interval_merge_frontend(frontend):
     """学習時間の記録（time_interval_closed）は1問ごとにまとめる。
     1問につき「回答時間（問題表示→回答）」1件と「回答後（正誤・解説）」1件。
@@ -1395,6 +1406,7 @@ document.addEventListener('click',e=>{
     assert frontend.count('const SESSION_QUESTIONS=4;') == 1
     frontend = frontend.replace('const SESSION_QUESTIONS=4;', 'const SESSION_QUESTIONS=10;', 1)
     frontend = _geometry_interval_merge_frontend(frontend)
+    frontend = _mic_raw_frontend(frontend)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
