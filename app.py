@@ -1343,7 +1343,7 @@ def _geometry_preview_frontend(frontend):
 
 
 EXAM11_JS = r"""
-function examFormat(level){return level<=8?{total:30,minutes:50}:{total:20,minutes:40}}
+function examFormat(level){if(String(level).endsWith('b'))return {total:20,minutes:60};return String(level).endsWith('a')||level<=8?{total:30,minutes:50}:{total:20,minutes:40}}
 function createExam(level){
  const wording={"まるが いちばん すくないのは どれ？": "丸が一番少ないのはどれ？", "こと おなじ かずの まとまりは どれ？": "個と同じ数のまとまりはどれ？", "おなじ じめんから はかります。いちばん ひくいのは どれ？": "同じ地面から測ります。一番低いのはどれ？", "いろの ついた ところは、ちいさい しかく なんこぶん？": "色の付いた部分は、小さい四角何個分？", "シールが ": "シールが", "まい。きのう ": "枚。昨日", "まい、きょう ": "枚、今日", "まい つかいました。": "枚使いました。", " きょうは きのうより なんまい おおく つかった？": "今日は昨日より何枚多く使った？", " のこりは なんまい？": "残りは何枚？", "おなじ ながさの ぼうが ": "同じ長さの棒が", "ほん。１ぺんに １ぽんずつ、ぜんぶ つかうと どの かたちが できる？": "本。各辺に棒を1本ずつ、全部使うとどの形ができる？", "みじかい ぼう２ほんと、ながい ぼう２ほん。１ぺんに １ぽんずつ、４ほんぜんぶで つくれるのは？": "短い棒が2本、長い棒が2本あります。各辺に棒を1本ずつ使い、4本全部で作れるのはどれ？", "つみきを すきまなく つみました。": "積み木を隙間なく積みました。", "の めんが ある つみきは なんこ？": "の面がある積み木は何個？", " の りょうほうが ぬられた つみきは なんこ？": "の両方が塗られた積み木は何個？", "あか": "赤", "みどり": "緑", "あお": "青", " と ": "と", "こたえ": "答え", "ふりかえる": "振り返る", "つづきから": "続きから", "はじめる": "始める", "まえへ": "前へ", "つぎへ": "次へ", "のこり ": "残り "};
  const readings={"正三角形": "せいさんかくけい", "正方形": "せいほうけい", "五角形": "ごかくけい", "数検": "すうけん", "級": "きゅう", "検定": "けんてい", "丸": "まる", "一番": "いちばん", "少": "すく", "同": "おな", "数字": "すうじ", "数": "かず", "地面": "じめん", "測": "はか", "低": "ひく", "色": "いろ", "付": "つ", "部分": "ぶぶん", "小": "ちい", "四角": "しかく", "何個分": "なんこぶん", "個": "こ", "枚": "まい", "昨日": "きのう", "今日": "きょう", "使": "つか", "何枚": "なんまい", "多": "おお", "残": "のこ", "長": "なが", "棒": "ぼう", "各辺": "かくへん", "全部": "ぜんぶ", "形": "かたち", "短": "みじか", "作": "つく", "積み木": "つみき", "隙間": "すきま", "積": "つ", "赤": "あか", "緑": "みどり", "青": "あお", "面": "めん", "何個": "なんこ", "両方": "りょうほう", "塗": "ぬ", "答": "こた", "振": "ふ", "返": "かえ", "続": "つづ", "始": "はじ", "前": "まえ", "次": "つぎ", "結果": "けっか", "問": "もん", "合格": "ごうかく", "到達": "とうたつ", "未回答": "みかいとう", "正答": "せいとう", "記録": "きろく", "端末": "たんまつ", "消": "け", "音声入力": "おんせいにゅうりょく", "対応": "たいおう", "選": "えら", "話": "はな", "聞": "き", "取": "と", "一度": "いちど", "使用": "しよう", "許可": "きょか", "押": "お", "開始": "かいし", "練習": "れんしゅう", "分": "ふん", "時間内": "じかんない", "時間": "じかん", "進": "すす", "見": "み", "直": "なお", "提出": "ていしゅつ", "採点": "さいてん", "保存": "ほぞん", "終": "お", "画面": "がめん", "閉": "と"};
@@ -1351,6 +1351,9 @@ function createExam(level){
  Object.assign(readings,{余:'あま',百:'ひゃく',十:'じゅう',冊:'さつ',小麦粉:'こむぎこ',加:'くわ',半径:'はんけい',直径:'ちょっけい',二等辺三角形:'にとうへんさんかくけい',辺:'へん',周:'まわ',組:'くみ',人数:'にんずう',駅:'えき',電車:'でんしゃ',目盛:'めも',何本:'なんぼん',当:'あ',袋:'ふくろ',円:'えん',買:'か',何円:'なんえん',出発:'しゅっぱつ',出:'だ',水:'みず',時:'じ',着:'つ',何分:'なんぷん',何:'なん',図:'ず',名前:'なまえ',長方形:'ちょうほうけい',直角三角形:'ちょっかくさんかくけい',表:'ひょう',個数:'こすう',合:'あ',一列:'いちれつ',並:'なら',自分:'じぶん',人:'にん',後:'うし',何人:'なんにん',入:'い',折り紙:'おりがみ',半分:'はんぶん',分け:'わけ'});
  Object.assign(readings,{"四捨五入": "ししゃごにゅう", "位": "くらい", "概数": "がいすう", "縦": "たて", "横": "よこ", "面積": "めんせき", "一辺": "いっぺん", "一直線": "いっちょくせん", "角": "かく", "二つ": "ふたつ", "一方": "いっぽう", "度": "ど", "直方体": "ちょくほうたい", "平面": "へいめん", "延": "の", "交": "まじ", "二本": "にほん", "直線": "ちょくせん", "関係": "かんけい", "直角": "ちょっかく", "平行": "へいこう", "垂直": "すいちょく", "四つ": "よっつ", "四角形": "しかくけい", "最": "もっと", "向": "む", "一組": "ひとくみ", "台形": "だいけい", "布": "ぬの", "初": "はじ", "毎日": "まいにち", "日後": "にちご", "折れ線": "おれせん", "時刻": "じこく", "気温": "きおん", "何度": "なんど", "上": "あ", "下": "さ", "箱": "はこ", "玉": "たま", "持": "も"});
  Object.assign(readings,{"1日":"いちにち","最大公約数": "さいだいこうやくすう", "最小公倍数": "さいしょうこうばいすう", "底辺": "ていへん", "高": "たか", "三角形": "さんかくけい", "平行四辺形": "へいこうしへんけい", "上底": "じょうてい", "下底": "かてい", "体積": "たいせき", "立方体": "りっぽうたい", "日間": "にちかん", "読": "よ", "平均": "へいきん", "部屋": "へや", "品物": "しなもの", "引": "び", "代金": "だいきん", "物語": "ものがたり", "全体": "ぜんたい", "円周率": "えんしゅうりつ", "円周": "えんしゅう", "一定": "いってい", "割合": "わりあい", "底面": "ていめん", "角柱": "かくちゅう", "側面": "そくめん", "帯": "おび"});
+ Object.assign(readings,{"円柱": "えんちゅう", "三角柱": "さんかくちゅう", "縮尺": "しゅくしゃく", "地図": "ちず", "道": "みち", "実際": "じっさい", "倍": "ばい", "拡大後": "かくだいご", "拡大": "かくだい", "対称": "たいしょう", "軸": "じく", "白": "しろ", "比": "ひ", "果汁": "かじゅう", "混": "ま", "比例": "ひれい", "反比例": "はんぴれい", "量": "りょう", "紙": "かみ", "秒": "びょう", "中央値": "ちゅうおうち", "冊数": "さっすう", "以上": "いじょう", "割": "わり", "重": "おも", "違": "ちが", "戻": "もど", "順番": "じゅんばん", "区別": "くべつ", "何通": "なんとお", "方": "かた", "回": "かい"});
+ Object.assign(readings,{"1次": "いちじ", "2次": "にじ", "計算技能検定": "けいさんぎのうけんてい", "数理技能検定": "すうりぎのうけんてい", "値": "あたい", "数直線": "すうちょくせん", "距離": "きょり", "朝": "あさ", "昼": "ひる", "標高": "ひょうこう", "地点": "ちてん", "合計": "ごうけい", "連続": "れんぞく", "整数": "せいすう", "和": "わ", "対称移動": "たいしょういどう", "座標": "ざひょう", "平行移動": "へいこういどう", "移動後": "いどうご", "中心角": "ちゅうしんかく", "扇形": "おうぎがた", "弧": "こ", "底面積": "ていめんせき", "角錐": "かくすい", "球": "きゅう", "表面積": "ひょうめんせき", "未満": "みまん", "通学時間": "つうがくじかん", "点": "てん"});
+ Object.assign(readings,{"係数": "けいすう", "一次関数": "いちじかんすう", "増": "ふ", "変化量": "へんかりょう", "傾": "かたむ", "通": "とお", "切片": "せっぺん", "交点": "こうてん", "容器": "ようき", "毎分": "まいふん", "注": "そそ", "分後": "ふんご", "基本料金": "きほんりょうきん", "料金": "りょうきん", "加算": "かさん", "離": "はな", "方向": "ほうこう", "追": "お", "底角": "ていかく", "頂角": "ちょうかく", "錯角": "さっかく", "内角": "ないかく", "隣": "となり", "両端": "りょうたん", "合同条件": "ごうどうじょうけん", "三組": "さんくみ", "二組": "ふたくみ", "間": "あいだ", "確率": "かくりつ", "投": "な", "以下": "いか", "書": "か", "元": "もと", "偶数": "ぐうすう", "等": "ひと"});
  const wordPattern=new RegExp(Object.keys(wording).sort((a,b)=>b.length-a.length).join('|'),'g');
  const readingPattern=new RegExp(Object.keys(readings).sort((a,b)=>b.length-a.length).join('|')+'|本','g');
  function annotated(text,plain=false){
@@ -1365,7 +1368,9 @@ function createExam(level){
  }
  function rubyHTML(html){return html.split(/(<[^>]+>)/g).map(t=>t.startsWith('<')?t:annotated(t)).join('')}
  const {total,minutes}=examFormat(level);
- const pass=total*7/10,duration=minutes*60*1000;
+ const stage=typeof level==='string';
+ const title=stage?level[0]+(level.endsWith('a')?'級1次（計算技能検定）':'級2次（数理技能検定）'):level+'級';
+ const pass=String(level).endsWith('b')?12:total*7/10,duration=minutes*60*1000;
  const random=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=random(0,i);[a[i],a[j]]=[a[j],a[i]]}return a};
  const svg=(content,width=300,height=100)=>'<svg role="img" aria-label="もんだいのず" viewBox="0 0 '+width+' '+height+'" style="display:block;width:min(100%,400px);margin:.5rem auto">'+content+'</svg>';
@@ -1379,6 +1384,155 @@ function createExam(level){
   for(let x=0;x<w;x++)for(let z=0;z<h;z++)art+=face([[x,d,z],[x+1,d,z],[x+1,d,z+1],[x,d,z+1]],'#87bc92');
   for(let y=0;y<d;y++)for(let z=0;z<h;z++)art+=face([[w,y,z],[w,y+1,z],[w,y+1,z+1],[w,y,z+1]],'#80b3dd');
   return svg(art,200,25+9*(w+d)+19*h);
+ }
+ function generateFour(){
+  const first=level==='4a';
+  const review=generateFive(first);
+  const qs=(first?[0,1,3,4,5,7,9,10,11,17,19,20]:[0,2,4,6,8,9,10,11]).map(i=>review[i]);
+  const add=(prompt,n,choices=null)=>qs.push({prompt,answer:String(n),art:'',choices});
+  const a=random(2,8),b=random(2,9),c=random(3,9),d=random(10,18),x=random(2,7),y=random(3,9);
+  if(first){
+   add('（'+a+'x ＋ '+b+'y）＋（'+c+'x － '+d+'y）の x の係数は？',a+c);
+   add('（'+a+'x ＋ '+b+'y）－（'+c+'x ＋ '+d+'y）の y の係数は？',b-d);
+   add(a+'（2x － '+b+'y）の y の係数は？',-a*b);
+   add('（'+a*b+'x － '+a*c+'y）÷ '+a+' の x の係数は？',b);
+   add(a+'x × '+b+'xy ＝ □x²y　□に入る数は？',a*b);
+   add('（－'+a+'xy）² ＝ □x²y²　□に入る数は？',a*a);
+   add(a*b+'x²y ÷（－'+a+'xy）＝ □x　□に入る数は？（xy ≠ 0）',-b);
+   add('x ＝ －'+x+'、y ＝ '+y+' のとき、'+a+'x － '+b+'y の値は？',-a*x-b*y);
+   add('x ＋ y ＝ '+(x+y)+'、x － y ＝ '+(x-y)+' のとき x の値は？',x);
+   add('x ＋ 2y ＝ '+(x+2*y)+'、3x ＋ y ＝ '+(3*x+y)+' のとき y の値は？',y);
+   add('y ＝ 2x ＋ '+b+'、x ＋ y ＝ '+(3*x+b)+' のとき x の値は？',x);
+   add('x － y ＝ '+(x+y)+'、2x ＋ y ＝ '+(2*x-y)+' のとき y の値は？',-y);
+   add('y ＝ '+a+'x － '+d+' で x ＝ '+x+' のとき y の値は？',a*x-d);
+   add('一次関数 y ＝ －'+a+'x ＋ '+b+' で、x が '+c+' 増えるときの y の変化量は？',-a*c);
+   add('傾きが '+a+' の直線が点（'+x+'，'+(a*x-b)+'）を通ります。切片は？',-b);
+   add('2点（0，'+b+'）、（'+x+'，'+(a*x+b)+'）を通る直線の傾きは？',a);
+   add('S ＝ ah ÷ 2 で、S ＝ '+a*c+'、a ＝ '+a+' のとき h の値は？',2*c);
+   add('y ＝ '+a+'x ＋ '+b+' と y ＝ '+(a+1)+'x － '+c+' の交点の x 座標は？',b+c);
+  }else{
+   const p=100+10*a,q=50+2*b;
+   add('1冊'+p+'円のノートと1本'+q+'円のペンを合わせて'+(x+y)+'個買い、合計は'+(p*x+q*y)+'円でした。ノートは何冊？',x);
+   add('水が'+d+' L入った容器に、毎分'+a+' Lずつ注ぎます。水が'+(d+a*x)+' Lになるのは何分後？',x);
+   add('基本料金が'+(b*100)+'円で、1 kmごとに'+(a*10)+'円加算されます。'+x+' kmの料金は何円？',b*100+a*10*x);
+   add('AとBは初めに'+(a*x)+' m離れています。AがBの後ろから毎分'+(d+a)+' m、Bが毎分'+d+' mで同じ方向に進みます。何分後に追い付きますか？',x);
+   const angle=random(25,75);
+   add('二等辺三角形の二つの底角がそれぞれ'+angle+'度です。頂角は何度？',180-2*angle);
+   add('平行な2直線に1本の直線が交わっています。一つの角が'+angle+'度のとき、その錯角は何度？',angle);
+   add('平行四辺形の一つの内角が'+(180-angle)+'度です。隣の内角は何度？',angle);
+   const sides=random(5,10);
+   add(sides+'角形の内角の和は何度？',(sides-2)*180);
+   const congruence=random(0,1);
+   add(congruence?'二つの三角形で、対応する三つの辺の長さがすべて等しいとき、使える合同条件は？':'二つの三角形で、対応する一辺とその両端の角がそれぞれ等しいとき、使える合同条件は？',congruence?'三組の辺':'一組の辺とその両端の角',shuffle(['三組の辺','二組の辺とその間の角','一組の辺とその両端の角']));
+   const cutoff=random(2,5),prob=n=>['0','1/6','1/3','1/2','2/3','5/6','1'][n];
+   add('どの目も同じ確率で出るさいころを1回投げます。'+cutoff+'以下の目が出る確率は？',prob(cutoff),shuffle([prob(cutoff),prob(cutoff-1),prob(cutoff+1)]));
+   add('1から'+(2*a)+'までの整数を一つずつ書いたカードがあります。同じ確率で2枚を続けて引き、元に戻しません。1枚目が偶数のとき、残った偶数のカードは何枚？',a-1);
+   const med=random(11,24),samples=shuffle([med-5,med-2,med+2,med+6]);
+   add('記録が '+samples.join('、')+' 秒の4人の中央値は何秒？',med);
+  }
+  return qs;
+ }
+ function generateFive(first=level==='5a'){
+  const qs=[];
+  const add=(prompt,answer,art='',choices=null)=>qs.push({prompt,answer:String(answer),art,choices});
+  const a=random(3,9),b=random(2,8),c=random(2,7),x=random(2,9),p=random(11,23);
+  if(first){
+   add('（－'+a+'）＋ '+p+' ＝ □',p-a);
+   add('（－'+a+'）－ '+b+' ＝ □',-a-b);
+   add(b+' －（－'+a+'）＝ □',b+a);
+   add('（－'+a+'）× '+b+' ＝ □',-a*b);
+   add('（－'+a*b+'）÷（－'+a+'）＝ □',b);
+   add('（－'+a+'）² ＝ □',a*a);
+   add('－'+a+'² ＝ □',-a*a);
+   add(p+' － '+a+' × '+b+' ＝ □',p-a*b);
+   add('（'+p+' － '+a+'）×（－'+b+'）＝ □',-(p-a)*b);
+   add('（－'+a*b+'）÷ '+a+' ＋ '+c+' ＝ □',c-b);
+   add('x ＝ －'+x+' のとき、'+a+'x ＋ '+p+' の値は？',p-a*x);
+   add('x ＝ －'+x+' のとき、x² － '+c+' の値は？',x*x-c);
+   add(a+'x ＋ '+b+'x ＝ □x　□に入る数は？',a+b);
+   add(a+'x － '+p+'x ＝ □x　□に入る数は？',a-p);
+   add(a+'（x ＋ '+b+'）＝ '+a+'x ＋ □　□に入る数は？',a*b);
+   add('x ＋ '+p+' ＝ '+(p-x)+'　x の値は？',-x);
+   add(a+'x ＝ '+a*x+'　x の値は？',x);
+   add(a+'x ＋ '+b+' ＝ '+(b-a*x)+'　x の値は？',-x);
+   add('x ÷ '+b+' ＝ －'+c+'　x の値は？',-b*c);
+   add('y ＝ －'+a+'x で x ＝ －'+x+' のとき、y の値は？',a*x);
+   add('y ＝ '+a*x+' ÷ x で x ＝ －'+x+' のとき、y の値は？',-a);
+   add('数直線で、－'+a+' と '+p+' の距離は？',a+p);
+   const review=generateSix();
+   qs.push(...[0,1,2,3,10,11,12,13].map(i=>review[i]));
+  }else{
+   add('朝の気温は－'+a+'度でした。昼までに'+p+'度上がりました。昼の気温は何度？',p-a);
+   add('標高'+p+' mの地点から'+(p+b)+' m下りました。着いた地点の標高は何 m？',-b);
+   const price=random(9,18)*10;
+   add('1本'+price+'円のペンを何本か買い、'+b+'円の袋に入れると、合計は'+(price*x+b)+'円でした。ペンは何本？',x);
+   add('連続する二つの整数の和は'+(2*p+1)+'です。小さい方の数は？',p);
+   add('y は x に比例し、x ＝ '+b+' のとき y ＝ －'+a*b+' です。x ＝ '+p+' のとき y は？',-a*p);
+   add('y は x に反比例し、x ＝ '+b+' のとき y ＝ '+a*x+' です。x ＝ －'+x+' のとき y は？',-a*b);
+   add('点（－'+a+'，'+b+'）を y 軸について対称移動した点の x 座標は？',a);
+   add('点（'+a+'，－'+b+'）を上に'+p+'だけ平行移動しました。移動後の y 座標は？',p-b);
+   add('半径'+(4*c)+' cm、中心角90度の扇形の弧の長さは、何π cm？',2*c);
+   add('底面積'+(3*a)+' cm²、高さ'+b+' cmの角錐の体積は何 cm³？',a*b);
+   add('半径'+c+' cmの球の表面積は何π cm²？',4*c*c);
+   const freq=[random(3,8),random(4,9),random(2,6)];
+   const table='<table class="history"><tr><th>時間</th><th>10分未満</th><th>10分以上20分未満</th><th>20分以上</th></tr><tr><th>人数</th>'+freq.map(n=>'<td>'+n+'</td>').join('')+'</tr></table>';
+   add('表は通学時間をまとめたものです。通学時間が20分未満の人は何人？',freq[0]+freq[1],table);
+   const review=generateSix();
+   qs.push(...[14,15,17,20,22,23,26,29].map(i=>review[i]));
+  }
+  return qs;
+ }
+ function generateSix(){
+  const review=generateSeven();
+  const qs=[12,13,10,14,16,18,20,22,24,29].map(i=>review[i]);
+  const add=(prompt,answer,art='',choices=null)=>qs.push({prompt,answer:String(answer),art,choices});
+  function fraction(n,d){
+   let a=n,b=d;
+   while(b){const r=a%b;a=b;b=r}
+   return d===a?String(n/a):n/a+'/'+d/a;
+  }
+  function fractionQuestion(prompt,n,d){
+   const answers=[n,n+1,n+2].map(v=>fraction(v,d));
+   add(prompt,answers[0],'',shuffle([...answers]));
+  }
+  const a=random(2,5),b=random(6,9),c=random(2,4),d=random(5,8);
+  fractionQuestion(a+'/'+b+' × '+c+'/'+d+' ＝ □',a*c,b*d);
+  fractionQuestion(a+'/'+b+' ÷ '+c+'/'+d+' ＝ □',a*d,b*c);
+  fractionQuestion('1/'+b+' ＋ 1/'+b+' × '+c+' ＝ □',1+c,b);
+  fractionQuestion('（1/'+b+' ＋ 1/'+b+'）÷ '+d+' ＝ □',2,b*d);
+  const r=random(2,9),h=random(3,12),pi=314;
+  const decimalQuestion=(prompt,hundredths)=>{const value=String(hundredths/100);add(prompt,value,'',shuffle([value,String((hundredths+100)/100),String((hundredths-100)/100)]))};
+  decimalQuestion('半径'+r+' cmの円の面積は何 cm²？ 円周率は3.14とします。',pi*r*r);
+  decimalQuestion('底面の半径が'+r+' cm、高さが'+h+' cmの円柱の体積は何 cm³？ 円周率は3.14とします。',pi*r*r*h);
+  const base=random(3,8)*2,alt=random(3,8);
+  add('底面が底辺'+base+' cm、高さ'+alt+' cmの三角形である三角柱があります。角柱の高さが'+h+' cmのとき、体積は何 cm³？',base*alt*h/2);
+  const scale=random(2,8)*1000,map=random(2,9);
+  add('縮尺が1：'+scale+'の地図で、道の長さは'+map+' cmです。実際には何 m？',scale*map/100);
+  const side=random(3,10),factor=random(2,5);
+  add('一辺が'+side+' cmの正方形を、長さが'+factor+'倍になるように拡大しました。拡大後の面積は何 cm²？',(side*factor)**2);
+  const square=random(0,1);
+  add((square?'正方形':'正三角形')+'の対称の軸は何本？',square?4:3);
+  const left=random(2,5),right=random(6,9),unit=random(4,12);
+  add('赤と白の玉の数の比は'+left+'：'+right+'です。全部で'+(left+right)*unit+'個なら、赤の玉は何個？',left*unit);
+  add('水と果汁を'+left+'：'+right+'の比で混ぜます。果汁が'+right*unit+' mLなら、水は何 mL？',left*unit);
+  const speed=random(3,9),time=random(3,9);
+  add('水の量は時間に比例します。2分で'+speed*2+' Lたまるとき、'+time+'分では何 L？',speed*time);
+  const width=random(3,7),length=random(3,9);
+  add('面積が一定の長方形で、縦と横は反比例します。縦'+width+' cm、横'+2*length+' cmの長方形の縦を'+2*width+' cmにすると、横は何 cm？',length);
+  const rate=random(3,12),fixed=random(5,20),items=random(3,8);
+  add('1枚'+rate+'円の紙を x 枚と、'+fixed+'円の袋を買います。代金は '+rate+' × x ＋ '+fixed+' 円です。x が '+items+' のとき、代金は何円？',rate*items+fixed);
+  const litres=random(2,8),ml=random(2,8)*100;
+  add(litres+' Lの水から'+ml+' mLを使いました。残りは何 mL？',litres*1000-ml);
+  const mid=random(12,24),values=shuffle([mid-4,mid-2,mid,mid+1,mid+6]);
+  add('5人の記録は '+values.join('、')+' 秒です。中央値は何秒？',mid);
+  const counts=[random(2,6),random(4,8),random(3,7)];
+  const table='<table class="history"><tr><th>読んだ冊数</th><th>0～2冊</th><th>3～5冊</th><th>6～8冊</th></tr><tr><th>人数</th>'+counts.map(n=>'<td>'+n+'</td>').join('')+'</tr></table>';
+  add('表は読んだ本の冊数をまとめたものです。3冊以上読んだ人は何人？',counts[1]+counts[2],table);
+  const mass=random(4,12)*10,pct=random(2,8);
+  add('全体の'+pct+'割が'+mass*pct+' gです。全体の重さは何 g？',mass*10);
+  const choices=random(3,6);
+  add('色の違う'+choices+'枚のカードから1枚ずつ2回取ります。取ったカードは戻しません。取る順番を区別すると、色の並び方は何通り？',choices*(choices-1));
+  return qs;
  }
  function generateSeven(){
   const review=generateEight();
@@ -1551,6 +1705,9 @@ function createExam(level){
   return qs;
  }
  function generate(){
+  if(level==='4a'||level==='4b')return generateFour();
+  if(stage)return generateFive();
+  if(level===6)return generateSix();
   if(level===7)return generateSeven();
   if(level===8)return generateEight();
   if(level===9)return generateNine();
@@ -1609,9 +1766,9 @@ function createExam(level){
  }
  function expire(){if(state.active&&Date.now()>=state.active.deadline){finish();return true}return false}
  function report(a){
-  return '<h2>数検'+level+'級の結果</h2><p><b>'+a.score+' / '+total+'問</b>　'+(a.score>=pass?'合格ラインに到達':'合格ラインは'+pass+'問')+'</p><details><summary>答えをふりかえる</summary>'+a.qs.map((q,i)=>'<p><b>'+(i+1)+'　'+(a.answers[i]===q.answer?'○':'×')+'</b> '+esc(q.prompt)+'</p>'+q.art+'<p>あなたの答え：'+esc(a.answers[i]||'未回答')+'　正答：'+esc(q.answer)+'</p>').join('')+'</details>';
+  return '<h2>数検'+title+'の結果</h2><p><b>'+a.score+' / '+total+'問</b>　'+(a.score>=pass?'合格ラインに到達':'合格ラインは'+pass+'問')+'</p><details><summary>答えをふりかえる</summary>'+a.qs.map((q,i)=>'<p><b>'+(i+1)+'　'+(a.answers[i]===q.answer?'○':'×')+'</b> '+esc(q.prompt)+'</p>'+q.art+'<p>あなたの答え：'+esc(a.answers[i]||'未回答')+'　正答：'+esc(q.answer)+'</p>').join('')+'</details>';
  }
- function history(){load();expire();return rubyHTML(state.results.length?'<section class="panel"><strong>数検'+level+'級の記録（この端末）</strong>'+state.results.map(a=>'<p>'+esc(new Date(a.finished).toLocaleString('ja-JP'))+'　'+a.score+' / '+total+'問</p>').join('')+'</section>':'')}
+ function history(){load();expire();return rubyHTML(state.results.length?'<section class="panel"><strong>数検'+title+'の記録（この端末）</strong>'+state.results.map(a=>'<p>'+esc(new Date(a.finished).toLocaleString('ja-JP'))+'　'+a.score+' / '+total+'問</p>').join('')+'</section>':'')}
  let listening=null;
  function stopMic(){
   const previous=listening;
@@ -1620,6 +1777,7 @@ function createExam(level){
  }
  function spokenNumber(raw){
   let s=raw.normalize('NFKC').trim().replace(/[。．.!！\s]/g,'').replace(/(です|だよ)$/,'');
+  if(stage&&/^(マイナス|まいなす|負の|[-−])/.test(s)){const abs=spokenNumber(s.replace(/^(マイナス|まいなす|負の|[-−])/,''));return abs!==null&&/^\d+$/.test(abs)?String(-Number(abs)):null}
   if(/^\d{1,4}$/.test(s))return String(Number(s));
   const words={'ぜろ':'零','れい':'零','いち':'一','に':'二','さん':'三','よん':'四','し':'四','ご':'五','ろく':'六','なな':'七','しち':'七','はち':'八','きゅう':'九','く':'九','じゅう':'十'};
   s=s.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).replace(/さんぜん/g,'三千').replace(/はっせん/g,'八千').replace(/せん/g,'千').replace(/さんびゃく/g,'三百').replace(/ろっぴゃく/g,'六百').replace(/はっぴゃく/g,'八百').replace(/ひゃく/g,'百').replace(/じゅう|きゅう|ぜろ|れい|いち|さん|よん|ろく|なな|しち|はち|に|し|ご|く/g,k=>words[k]);
@@ -1642,20 +1800,20 @@ function createExam(level){
  }
  function numberControls(a){
   const voice=a.inputMode==='voice',button=(id,text,active)=>'<button type="button" id="'+id+'" aria-pressed="'+active+'" class="'+(active?'primary':'')+'">'+text+'</button>';
-  const keys=['1','2','3','4','5','6','7','8','9','消す','0','全部消す'];
+  const keys=['1','2','3','4','5','6','7','8','9','消す','0','全部消す'];if(stage)keys.push('±');
   return '<label>こたえ <input id="examNumber" inputmode="none" autocomplete="off" maxlength="4" value="'+esc(a.answers[a.i])+'"></label><div style="margin:.6rem 0">'+button('examPad','テンキー',!voice)+' '+button('examVoice','音声入力',voice)+'</div>'+
    (voice?'<button type="button" id="examMic">マイクでこたえる</button><span role="status" id="examHeard"></span>':'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;max-width:22rem">'+keys.map(k=>'<button type="button" data-key="'+k+'">'+k+'</button>').join('')+'</div>');
  }
  function bindNumber(a,app,timed){
   const input=$('#examNumber');
-  const write=value=>{input.value=value.normalize('NFKC').replace(/[^0-9]/g,'').slice(0,4).replace(/^0+(?=\d)/,'');a.answers[a.i]=input.value;save()};
+  const write=value=>{const negative=stage&&/^[-－−]/.test(value);input.value=(negative?'-':'')+value.normalize('NFKC').replace(/[^0-9]/g,'').slice(0,4).replace(/^0+(?=\d)/,'');a.answers[a.i]=input.value;save()};
   input.oninput=timed(()=>{if(listening){stopMic();$('#examMic').disabled=false;$('#examHeard').textContent=''}write(input.value)});
   const mode=value=>{a.inputMode=value;save();renderExam(app)};
   $('#examPad').onclick=timed(()=>mode('pad'));
   $('#examVoice').onclick=timed(()=>{mode('voice');const mic=$('#examMic');if(!mic.disabled)mic.click()});
   app.querySelectorAll('[data-key]').forEach(b=>b.onclick=timed(()=>{
    const k=b.dataset.key,old=a.answers[a.i];
-   write(k==='全部消す'?'':k==='消す'?old.slice(0,-1):old+k);
+   write(k==='±'?(old.startsWith('-')?old.slice(1):'-'+old):k==='全部消す'?'':k==='消す'?old.slice(0,-1):old+k);
   }));
   if(a.inputMode!=='voice')return;
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -1684,11 +1842,11 @@ function createExam(level){
   const btn=(id,text)=>'<button type="button" id="'+id+'">'+text+'</button>';
   if(view==='examResult'&&state.results.length){app.innerHTML=rubyHTML(report(state.results[0])+btn('examBack','数検検定へ'));$('#examBack').onclick=()=>navigate('exam');resize();return}
   if(view!=='examRun'||!state.active){
-   app.innerHTML=rubyHTML('<h2>数検検定</h2><section class="panel"><h3>数検'+level+'級</h3><p>練習検定　'+total+'問・'+minutes+'分</p><p>開始すると時間が進みます。時間内は答えを見直せます。</p>'+btn('examStart',state.active?'つづきから':'検定をはじめる')+'</section>');
+   app.innerHTML=rubyHTML('<h2>数検検定</h2><section class="panel"><h3>数検'+title+'</h3><p>練習検定　'+total+'問・'+minutes+'分</p><p>開始すると時間が進みます。時間内は答えを見直せます。</p>'+btn('examStart',state.active?'つづきから':'検定をはじめる')+'</section>');
    $('#examStart').onclick=()=>{if(!state.active){state.active={id:uuid(),deadline:Date.now()+duration,qs:generate(),answers:Array(total).fill(''),i:0};save()}navigate('examRun')};resize();return;
   }
   const a=state.active,q=a.qs[a.i];
-  app.innerHTML=rubyHTML('<div class="bar"><strong>数検'+level+'級　'+(a.i+1)+' / '+total+'</strong><span id="examTime"></span></div><section class="panel"><h2>'+esc(q.prompt)+'</h2>'+q.art+(q.choices?q.choices.map((s,i)=>'<button data-ex-opt="'+i+'" aria-pressed="'+(a.answers[a.i]===s)+'" class="'+(a.answers[a.i]===s?'primary':'')+'">'+esc(s)+'</button>').join(' '):numberControls(a))+'</section><div class="bottom">'+(a.i?btn('examPrev','まえへ'):'')+(a.i<a.qs.length-1?btn('examNext','つぎへ'):btn('examFinish','提出して採点'))+'</div>');
+  app.innerHTML=rubyHTML('<div class="bar"><strong>数検'+title+'　'+(a.i+1)+' / '+total+'</strong><span id="examTime"></span></div><section class="panel"><h2>'+esc(q.prompt)+'</h2>'+q.art+(q.choices?q.choices.map((s,i)=>'<button data-ex-opt="'+i+'" aria-pressed="'+(a.answers[a.i]===s)+'" class="'+(a.answers[a.i]===s?'primary':'')+'">'+esc(s)+'</button>').join(' '):numberControls(a))+'</section><div class="bottom">'+(a.i?btn('examPrev','まえへ'):'')+(a.i<a.qs.length-1?btn('examNext','つぎへ'):btn('examFinish','提出して採点'))+'</div>');
   const timed=fn=>()=>{if(expire()){navigate('examResult');return}fn()};
   if(q.choices)app.querySelectorAll('[data-ex-opt]').forEach((b,i)=>b.onclick=timed(()=>{a.answers[a.i]=q.choices[i];save();renderExam(app)}));
   else bindNumber(a,app,timed);
@@ -1700,11 +1858,11 @@ function createExam(level){
  }
  return {renderExam,history,generate,grade,stopMic};
 }
-const exam11=createExam(11),exam10=createExam(10),exam9=createExam(9),exam8=createExam(8),exam7=createExam(7);
+const exam11=createExam(11),exam10=createExam(10),exam9=createExam(9),exam8=createExam(8),exam7=createExam(7),exam6=createExam(6),exam5a=createExam('5a'),exam5b=createExam('5b'),exam4a=createExam('4a'),exam4b=createExam('4b');
 let currentExam=exam11;
 function renderExamMenu(app){
- app.innerHTML='<h2><ruby>数検検定<rt>すうけんけんてい</rt></ruby></h2>'+ [11,10,9,8,7].map(n=>'<button class="mode" id="grade'+n+'"><strong><ruby>数検<rt>すうけん</rt></ruby>'+n+'<ruby>級<rt>きゅう</rt></ruby></strong><span>'+examFormat(n).total+'<ruby>問<rt>もん</rt></ruby>・'+examFormat(n).minutes+'<ruby>分<rt>ぷん</rt></ruby></span></button>').join('');
- for(const [n,exam] of [[11,exam11],[10,exam10],[9,exam9],[8,exam8],[7,exam7]])$('#grade'+n).onclick=()=>{currentExam=exam;navigate('examIntro')};
+ app.innerHTML='<h2><ruby>数検検定<rt>すうけんけんてい</rt></ruby></h2>'+ [11,10,9,8,7,6,'5a','5b','4a','4b'].map(n=>'<button class="mode" id="grade'+n+'"><strong><ruby>数検<rt>すうけん</rt></ruby>'+(typeof n==='string'?n[0]:n)+'<ruby>級<rt>きゅう</rt></ruby>'+ (typeof n==='string'?(n.endsWith('a')?1:2)+'<ruby>次<rt>じ</rt></ruby>':'')+'</strong><span>'+examFormat(n).total+'<ruby>問<rt>もん</rt></ruby>・'+examFormat(n).minutes+'<ruby>分<rt>ぷん</rt></ruby></span></button>').join('');
+ for(const [n,exam] of [[11,exam11],[10,exam10],[9,exam9],[8,exam8],[7,exam7],[6,exam6],['5a',exam5a],['5b',exam5b],['4a',exam4a],['4b',exam4b]])$('#grade'+n).onclick=()=>{currentExam=exam;navigate('examIntro')};
  resize();
 }
 """
@@ -1713,7 +1871,7 @@ def _geometry_exam_frontend(frontend):
     anchor = 'function navigate(v){'
     assert frontend.count(anchor) == 1
     frontend = frontend.replace(anchor, EXAM11_JS + '\n' + anchor + 'currentExam.stopMic();', 1)
-    for before, after in [('<button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button>', '<button class="mode" data-nav="exam"><strong><ruby>数検<rt>すうけん</rt></ruby><ruby>検定<rt>けんてい</rt></ruby></strong><span><ruby>数検<rt>すうけん</rt></ruby>11・10・9・8・7<ruby>級<rt>きゅう</rt></ruby></span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button><button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button>'), ("else if(view==='settings'){", "else if(view==='exam'){renderExamMenu(app)}else if(['examIntro','examRun','examResult'].includes(view)){currentExam.renderExam(app)}\nelse if(view==='settings'){"), ('<h2>学習記録</h2>', '<h2>学習記録</h2>${exam11.history()}${exam10.history()}${exam9.history()}${exam8.history()}${exam7.history()}')]:
+    for before, after in [('<button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button>', '<button class="mode" data-nav="exam"><strong><ruby>数検<rt>すうけん</rt></ruby><ruby>検定<rt>けんてい</rt></ruby></strong><span><ruby>数検<rt>すうけん</rt></ruby>11・10・9・8・7・6・5・4<ruby>級<rt>きゅう</rt></ruby></span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button><button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button>'), ("else if(view==='settings'){", "else if(view==='exam'){renderExamMenu(app)}else if(['examIntro','examRun','examResult'].includes(view)){currentExam.renderExam(app)}\nelse if(view==='settings'){"), ('<h2>学習記録</h2>', '<h2>学習記録</h2>${exam11.history()}${exam10.history()}${exam9.history()}${exam8.history()}${exam7.history()}${exam6.history()}${exam5a.history()}${exam5b.history()}${exam4a.history()}${exam4b.history()}')]:
         assert frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
     return frontend
