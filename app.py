@@ -1417,7 +1417,62 @@ const exam11 = (() => {
   return '<h2>数検11級の結果</h2><p><b>'+a.score+' / 20問</b>　'+(a.score>=14?'合格ラインに到達':'合格ラインは14問')+'</p><details><summary>答えをふりかえる</summary>'+a.qs.map((q,i)=>'<p><b>'+(i+1)+'　'+(a.answers[i]===q.answer?'○':'×')+'</b> '+esc(q.prompt)+'</p>'+q.art+'<p>あなたの答え：'+esc(a.answers[i]||'未回答')+'　正答：'+esc(q.answer)+'</p>').join('')+'</details>';
  }
  function history(){load();expire();return state.results.length?'<section class="panel"><strong>数検11級の記録（この端末）</strong>'+state.results.map(a=>'<p>'+esc(new Date(a.finished).toLocaleString('ja-JP'))+'　'+a.score+' / 20問</p>').join('')+'</section>':''}
+ let listening=null;
+ function stopMic(){
+  const previous=listening;
+  listening=null;
+  if(previous){try{previous.abort()}catch(e){}}
+ }
+ function spokenNumber(raw){
+  let s=raw.normalize('NFKC').trim().replace(/[。．.!！\s]/g,'').replace(/(です|だよ)$/,'');
+  if(/^\d{1,4}$/.test(s))return String(Number(s));
+  const words={'ぜろ':'零','れい':'零','いち':'一','に':'二','さん':'三','よん':'四','し':'四','ご':'五','ろく':'六','なな':'七','しち':'七','はち':'八','きゅう':'九','く':'九','じゅう':'十'};
+  s=s.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).replace(/じゅう|きゅう|ぜろ|れい|いち|さん|よん|ろく|なな|しち|はち|に|し|ご|く/g,k=>words[k]);
+  const digits='零一二三四五六七八九';
+  if(s.length===1&&digits.includes(s))return String(digits.indexOf(s));
+  const m=/^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/.exec(s);
+  return m?String((m[1]?digits.indexOf(m[1]):1)*10+(m[2]?digits.indexOf(m[2]):0)):null;
+ }
+ function numberControls(a){
+  const voice=a.inputMode==='voice',button=(id,text,active)=>'<button type="button" id="'+id+'" aria-pressed="'+active+'" class="'+(active?'primary':'')+'">'+text+'</button>';
+  const keys=['1','2','3','4','5','6','7','8','9','消す','0','全部消す'];
+  return '<label>こたえ <input id="examNumber" inputmode="none" autocomplete="off" maxlength="4" value="'+esc(a.answers[a.i])+'"></label><div style="margin:.6rem 0">'+button('examPad','テンキー',!voice)+' '+button('examVoice','音声入力',voice)+'</div>'+
+   (voice?'<button type="button" id="examMic">マイクでこたえる</button><span role="status" id="examHeard"></span>':'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;max-width:22rem">'+keys.map(k=>'<button type="button" data-key="'+k+'">'+k+'</button>').join('')+'</div>');
+ }
+ function bindNumber(a,app,timed){
+  const input=$('#examNumber');
+  const write=value=>{input.value=value.normalize('NFKC').replace(/[^0-9]/g,'').slice(0,4).replace(/^0+(?=\d)/,'');a.answers[a.i]=input.value;save()};
+  input.oninput=timed(()=>{if(listening){stopMic();$('#examMic').disabled=false;$('#examHeard').textContent=''}write(input.value)});
+  const mode=value=>{a.inputMode=value;save();renderExam(app)};
+  $('#examPad').onclick=timed(()=>mode('pad'));
+  $('#examVoice').onclick=timed(()=>{mode('voice');const mic=$('#examMic');if(!mic.disabled)mic.click()});
+  app.querySelectorAll('[data-key]').forEach(b=>b.onclick=timed(()=>{
+   const k=b.dataset.key,old=a.answers[a.i];
+   write(k==='全部消す'?'':k==='消す'?old.slice(0,-1):old+k);
+  }));
+  if(a.inputMode!=='voice')return;
+  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const mic=$('#examMic'),status=$('#examHeard');
+  if(!Recognition){mic.disabled=true;status.textContent=' 音声入力に対応していません。テンキーを選んでください。';return}
+  mic.onclick=timed(()=>{
+   stopMic();stopVoice();
+   const r=new Recognition();listening=r;
+   const current=()=>listening===r&&view==='examRun'&&$('#examNumber')===input;
+   r.lang='ja-JP';r.continuous=false;r.interimResults=false;r.maxAlternatives=5;
+   status.textContent=' 数字を話してください。';mic.disabled=true;
+   let reported=false;
+   r.onresult=e=>{if(!current())return;
+    timed(()=>{const candidates=Array.from(e.results[e.resultIndex]||[]);const n=candidates.map(x=>spokenNumber(x.transcript)).find(x=>x!==null);
+     reported=true;if(n!==undefined){write(n);status.textContent=' 「'+n+'」と聞き取りました。'}else status.textContent=' もう一度、数字を話してください。';
+    })();
+   };
+   r.onerror=e=>{if(current()){reported=true;status.textContent=e.error==='not-allowed'?' マイクの使用を許可するか、テンキーを選んでください。':' 聞き取れませんでした。もう一度マイクを押してください。'}};
+   r.onend=()=>{if(!current())return;listening=null;mic.disabled=false;if(!reported)status.textContent=' もう一度マイクを押してください。'};
+   try{r.start()}catch(e){stopMic();mic.disabled=false;status.textContent=' マイクを開始できません。テンキーも使えます。'}
+  });
+ }
  function renderExam(app){
+  stopMic();
   load();clearInterval(timer);if(expire())view='examResult';
   const btn=(id,text)=>'<button type="button" id="'+id+'">'+text+'</button>';
   if(view==='examResult'&&state.results.length){app.innerHTML=report(state.results[0])+btn('examBack','数検検定へ');$('#examBack').onclick=()=>navigate('exam');resize();return}
@@ -1426,24 +1481,24 @@ const exam11 = (() => {
    $('#examStart').onclick=()=>{if(!state.active){state.active={id:uuid(),deadline:Date.now()+duration,qs:generate(),answers:Array(20).fill(''),i:0};save()}navigate('examRun')};resize();return;
   }
   const a=state.active,q=a.qs[a.i];
-  app.innerHTML='<div class="bar"><strong>数検11級　'+(a.i+1)+' / 20</strong><span id="examTime"></span></div><section class="panel"><h2>'+esc(q.prompt)+'</h2>'+q.art+(q.choices?q.choices.map((s,i)=>'<button data-ex-opt="'+i+'" aria-pressed="'+(a.answers[a.i]===s)+'" class="'+(a.answers[a.i]===s?'primary':'')+'">'+esc(s)+'</button>').join(' '):'<label>こたえ <input id="examNumber" inputmode="numeric" autocomplete="off" maxlength="4" value="'+esc(a.answers[a.i])+'"></label>')+'</section><div class="bottom">'+(a.i?btn('examPrev','まえへ'):'')+(a.i<19?btn('examNext','つぎへ'):btn('examFinish','提出して採点'))+'</div>';
+  app.innerHTML='<div class="bar"><strong>数検11級　'+(a.i+1)+' / 20</strong><span id="examTime"></span></div><section class="panel"><h2>'+esc(q.prompt)+'</h2>'+q.art+(q.choices?q.choices.map((s,i)=>'<button data-ex-opt="'+i+'" aria-pressed="'+(a.answers[a.i]===s)+'" class="'+(a.answers[a.i]===s?'primary':'')+'">'+esc(s)+'</button>').join(' '):numberControls(a))+'</section><div class="bottom">'+(a.i?btn('examPrev','まえへ'):'')+(a.i<19?btn('examNext','つぎへ'):btn('examFinish','提出して採点'))+'</div>';
   const timed=fn=>()=>{if(expire()){navigate('examResult');return}fn()};
   if(q.choices)app.querySelectorAll('[data-ex-opt]').forEach((b,i)=>b.onclick=timed(()=>{a.answers[a.i]=q.choices[i];save();renderExam(app)}));
-  else $('#examNumber').oninput=timed(()=>{const el=$('#examNumber');el.value=el.value.normalize('NFKC').replace(/[^0-9]/g,'').replace(/^0+(?=\d)/,'');a.answers[a.i]=el.value;save()});
+  else bindNumber(a,app,timed);
   if($('#examPrev'))$('#examPrev').onclick=timed(()=>{a.i--;save();renderExam(app)});
   if($('#examNext'))$('#examNext').onclick=timed(()=>{a.i++;save();renderExam(app)});
   if($('#examFinish'))$('#examFinish').onclick=timed(()=>{const missing=a.answers.filter(v=>v==='').length;if(confirm((missing?'未回答が'+missing+'問あります。':'')+'提出して採点しますか？')){finish();navigate('examResult')}});
   function tick(){if(view!=='examRun'){clearInterval(timer);return}if(expire()){navigate('examResult');return}const sec=Math.max(0,Math.ceil((a.deadline-Date.now())/1000));$('#examTime').textContent='のこり '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
   timer=setInterval(tick,400);tick();resize();
  }
- return {renderExam,history,generate,grade};
+ return {renderExam,history,generate,grade,stopMic};
 })();
 """
 
 def _geometry_exam_frontend(frontend):
     anchor = 'function navigate(v){'
     assert frontend.count(anchor) == 1
-    frontend = frontend.replace(anchor, EXAM11_JS + '\n' + anchor, 1)
+    frontend = frontend.replace(anchor, EXAM11_JS + '\n' + anchor + 'exam11.stopMic();', 1)
     for before, after in [('<button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button>', '<button class="mode" data-nav="exam"><strong>数検検定</strong><span>数検11級 · 20問・40分</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button><button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button>'), ("else if(view==='settings'){", "else if(['exam','examRun','examResult'].includes(view)){exam11.renderExam(app)}\nelse if(view==='settings'){"), ('<h2>学習記録</h2>', '<h2>学習記録</h2>${exam11.history()}')]:
         assert frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
