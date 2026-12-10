@@ -1861,13 +1861,19 @@ function createExam(level){
 const exam11=createExam(11),exam10=createExam(10),exam9=createExam(9),exam8=createExam(8),exam7=createExam(7),exam6=createExam(6),exam5a=createExam('5a'),exam5b=createExam('5b'),exam4a=createExam('4a'),exam4b=createExam('4b');
 let currentExam=exam11;
 function renderExamMenu(app){
- app.innerHTML='<h2><ruby>数検検定<rt>すうけんけんてい</rt></ruby></h2>'+ [11,10,9,8,7,6,'5a','5b','4a','4b'].map(n=>'<button class="mode" id="grade'+n+'"><strong><ruby>数検<rt>すうけん</rt></ruby>'+(typeof n==='string'?n[0]:n)+'<ruby>級<rt>きゅう</rt></ruby>'+ (typeof n==='string'?(n.endsWith('a')?1:2)+'<ruby>次<rt>じ</rt></ruby>':'')+'</strong><span>'+examFormat(n).total+'<ruby>問<rt>もん</rt></ruby>・'+examFormat(n).minutes+'<ruby>分<rt>ぷん</rt></ruby></span></button>').join('');
+ app.innerHTML='<h2><ruby>数検検定<rt>すうけんけんてい</rt></ruby></h2><div class="modes exam-grades">'+ [11,10,9,8,7,6,'5a','5b','4a','4b'].map(n=>'<button class="mode" id="grade'+n+'"><strong><ruby>数検<rt>すうけん</rt></ruby>'+(typeof n==='string'?n[0]:n)+'<ruby>級<rt>きゅう</rt></ruby>'+ (typeof n==='string'?(n.endsWith('a')?1:2)+'<ruby>次<rt>じ</rt></ruby>':'')+'</strong><span>'+examFormat(n).total+'<ruby>問<rt>もん</rt></ruby>・'+examFormat(n).minutes+'<ruby>分<rt>ぷん</rt></ruby></span></button>').join('')+'</div>';
  for(const [n,exam] of [[11,exam11],[10,exam10],[9,exam9],[8,exam8],[7,exam7],[6,exam6],['5a',exam5a],['5b',exam5b],['4a',exam4a],['4b',exam4b]])$('#grade'+n).onclick=()=>{currentExam=exam;navigate('examIntro')};
  resize();
 }
 """
 
 def _geometry_exam_frontend(frontend):
+    menu_css = """
+    .exam-grades {grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+    .exam-grades > .mode {width:100%;min-width:0;min-height:88px;padding:12px 14px;gap:4px}
+    @media (max-width:300px){.exam-grades {grid-template-columns:1fr}}
+    """
+    frontend = frontend.replace('</head>', '<style>' + menu_css + '</style></head>', 1)
     anchor = 'function navigate(v){'
     assert frontend.count(anchor) == 1
     frontend = frontend.replace(anchor, EXAM11_JS + '\n' + anchor + 'currentExam.stopMic();', 1)
