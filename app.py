@@ -1342,6 +1342,114 @@ def _geometry_preview_frontend(frontend):
     return frontend[:end] + GEOMETRY_PREVIEW_JS + frontend[end:]
 
 
+EXAM11_JS = r"""
+const exam11 = (() => {
+ const duration=40*60*1000;
+ const random=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
+ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=random(0,i);[a[i],a[j]]=[a[j],a[i]]}return a};
+ const svg=(content,width=300,height=100)=>'<svg role="img" aria-label="もんだいのず" viewBox="0 0 '+width+' '+height+'" style="display:block;width:min(100%,400px);margin:.5rem auto">'+content+'</svg>';
+ const circles=(n,x,color)=>Array.from({length:n},(_,i)=>'<circle cx="'+(x+i%5*13)+'" cy="'+(22+Math.floor(i/5)*16)+'" r="5" fill="'+color+'"/>').join('');
+ const label=(x,y,s)=>'<text x="'+x+'" y="'+y+'" text-anchor="middle" font-size="14">'+s+'</text>';
+ function solid(w,d,h){
+  const pt=(x,y,z)=>[92+18*(x-y),15+9*(x+y)+19*(h-z)];
+  const face=(points,color)=>'<polygon points="'+points.map(v=>pt(...v).join(',')).join(' ')+'" fill="'+color+'" stroke="#344651" stroke-width="1"/>';
+  let art='';
+  for(let x=0;x<w;x++)for(let y=0;y<d;y++)art+=face([[x,y,h],[x+1,y,h],[x+1,y+1,h],[x,y+1,h]],'#e77e74');
+  for(let x=0;x<w;x++)for(let z=0;z<h;z++)art+=face([[x,d,z],[x+1,d,z],[x+1,d,z+1],[x,d,z+1]],'#87bc92');
+  for(let y=0;y<d;y++)for(let z=0;z<h;z++)art+=face([[w,y,z],[w,y+1,z],[w,y+1,z+1],[w,y,z+1]],'#80b3dd');
+  return svg(art,200,25+9*(w+d)+19*h);
+ }
+ function generate(){
+  const qs=[];
+  const ask=(prompt,answer,art='',choices=null,reason='')=>qs.push({prompt,answer:String(answer),art,choices,reason});
+  const calc=(a,op,b)=>ask(a+' '+op+' '+b+' ＝ □',op==='＋'?a+b:a-b);
+  calc(random(1,4),'＋',random(1,5));let a=random(1,9);calc(a,'＋',10-a);
+  calc(random(6,9),'－',random(1,5));calc(random(11,16),'－',random(1,3));
+  a=random(6,9);calc(a,'＋',random(11-a,9));a=random(11,17);calc(a,'－',random(a-9,9));
+  a=random(1,6);calc(10*a,'＋',10*random(1,9-a));a=random(2,9);calc(10*a+random(5,9),'－',random(1,5));
+  a=random(2,7);let b=random(2,6),c=random(1,6);ask(a+' ＋ '+b+' ＋ '+c+' ＝ □',a+b+c);
+  a=random(12,18);b=random(2,5);c=random(1,5);ask(a+' － '+b+' － '+c+' ＝ □',a-b-c);
+  const names=['あ','い','う'];
+  const counts=shuffle([random(3,7),random(8,11),random(12,15)]);
+  const dots=svg(counts.map((n,i)=>circles(n,12+i*96,'#318273')+label(38+i*96,82,names[i])).join(''),290,90);
+  ask('まるが いちばん すくないのは どれ？',names[counts.indexOf(Math.min(...counts))],dots,names);
+  const target=random(0,2);ask(counts[target]+'こと おなじ かずの まとまりは どれ？',names[target],dots,names);
+  const heights=shuffle([random(2,3),random(4,5),random(6,7)]);
+  const bars=svg(heights.map((n,i)=>'<rect x="'+(32+90*i)+'" y="'+(84-n*10)+'" width="22" height="'+(n*10)+'" fill="#6c98b3"/>'+label(43+i*90,101,names[i])).join(''),270,108);
+  ask('おなじ じめんから はかります。いちばん ひくいのは どれ？',names[heights.indexOf(Math.min(...heights))],bars,names);
+  const wide=random(2,4),high=random(2,3),missing=random(0,1);let tiles='';
+  for(let y=0;y<high;y++)for(let x=0;x<wide;x++)if(!(missing&&x===wide-1&&y===0))tiles+='<rect x="'+(2+x*22)+'" y="'+(2+y*22)+'" width="22" height="22" fill="#abd9bf" stroke="#385c4a"/>';
+  ask('いろの ついた ところは、ちいさい しかく なんこぶん？',wide*high-missing,svg(tiles,wide*22+4,high*22+4));
+  const total=random(6,9)*10,first=random(1,2)*10,second=first+random(1,2)*10;
+  const story='シールが '+total+'まい。きのう '+first+'まい、きょう '+second+'まい つかいました。';
+  ask(story+' きょうは きのうより なんまい おおく つかった？',second-first,'',null,second+' － '+first+' ＝ '+(second-first));
+  ask(story+' のこりは なんまい？',total-first-second,'',null,total+' － '+first+' － '+second+' ＝ '+(total-first-second));
+  const side=random(2,5),extra=random(1,3);
+  const sticks=shuffle(['正方形（せいほうけい）','正三角形（せいさんかくけい）','五角形（ごかくけい）']);
+  const count=random(3,5),correct=['正三角形（せいさんかくけい）','正方形（せいほうけい）','五角形（ごかくけい）'][count-3];
+  ask('おなじ ながさの ぼうが '+count+'ほん。１ぺんに １ぽんずつ、ぜんぶ つかうと どの かたちが できる？',correct,'',sticks);
+  const opts=shuffle([[side,side+extra],[side,side],[side+extra,side+extra]]);
+  const frames=svg(opts.map(([w,h],i)=>'<rect x="'+(10+96*i)+'" y="6" width="'+w*8+'" height="'+h*8+'" fill="none" stroke="#78573c" stroke-width="3"/>'+label(35+96*i,83,names[i])).join(''),290,90);
+  ask('みじかい ぼう２ほんと、ながい ぼう２ほん。１ぺんに １ぽんずつ、４ほんぜんぶで つくれるのは？',names[opts.findIndex(([w,h])=>w!==h)],frames,names);
+  const w=random(2,4),d=random(2,3),h=random(2,3),art=solid(w,d,h);
+  const faces=shuffle([['あか',w*d],['みどり',w*h],['あお',d*h]]);
+  ask('つみきを すきまなく つみました。'+faces[0][0]+'の めんが ある つみきは なんこ？',faces[0][1],art);
+  const pair=shuffle([['あか と みどり',w],['あか と あお',d],['みどり と あお',h]])[0];
+  ask(pair[0]+' の りょうほうが ぬられた つみきは なんこ？',pair[1],art);
+  return qs;
+ }
+ let owner='',state=null,timer=0;
+ function load(){
+  const key='geometry.exam11.v1.'+(geometryPractice.localLearner()||device||'guest');
+  if(key===owner && state)return;
+  owner=key;state={active:null,results:[]};
+  try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&Array.isArray(saved.results))state=saved}catch(e){}
+ }
+ function save(){try{localStorage.setItem(owner,JSON.stringify(state))}catch(e){if(!window.examStorageWarning){window.examStorageWarning=true;alert('この端末に保存できません。検定が終わるまで画面を閉じないでください。')}}}
+ function grade(a){return a.qs.reduce((n,q,i)=>n+(q.answer===a.answers[i]),0)}
+ function finish(){
+  const a=state.active;if(!a)return;
+  a.finished=Math.min(Date.now(),a.deadline);a.score=grade(a);
+  state.results=[a,...state.results.filter(r=>r.id!==a.id).map(({id,finished,score})=>({id,finished,score}))].slice(0,20);state.active=null;save();
+ }
+ function expire(){if(state.active&&Date.now()>=state.active.deadline){finish();return true}return false}
+ function report(a){
+  return '<h2>数検11級の結果</h2><p><b>'+a.score+' / 20問</b>　'+(a.score>=14?'合格ラインに到達':'合格ラインは14問')+'</p><details><summary>答えをふりかえる</summary>'+a.qs.map((q,i)=>'<p><b>'+(i+1)+'　'+(a.answers[i]===q.answer?'○':'×')+'</b> '+esc(q.prompt)+'</p>'+q.art+'<p>あなたの答え：'+esc(a.answers[i]||'未回答')+'　正答：'+esc(q.answer)+'</p>').join('')+'</details>';
+ }
+ function history(){load();expire();return state.results.length?'<section class="panel"><strong>数検11級の記録（この端末）</strong>'+state.results.map(a=>'<p>'+esc(new Date(a.finished).toLocaleString('ja-JP'))+'　'+a.score+' / 20問</p>').join('')+'</section>':''}
+ function renderExam(app){
+  load();clearInterval(timer);if(expire())view='examResult';
+  const btn=(id,text)=>'<button type="button" id="'+id+'">'+text+'</button>';
+  if(view==='examResult'&&state.results.length){app.innerHTML=report(state.results[0])+btn('examBack','数検検定へ');$('#examBack').onclick=()=>navigate('exam');resize();return}
+  if(view!=='examRun'||!state.active){
+   app.innerHTML='<h2>数検検定</h2><section class="panel"><h3>数検11級</h3><p>練習検定　20問・40分</p><p>開始すると時間が進みます。時間内は答えを見直せます。</p>'+btn('examStart',state.active?'つづきから':'検定をはじめる')+'</section>';
+   $('#examStart').onclick=()=>{if(!state.active){state.active={id:uuid(),deadline:Date.now()+duration,qs:generate(),answers:Array(20).fill(''),i:0};save()}navigate('examRun')};resize();return;
+  }
+  const a=state.active,q=a.qs[a.i];
+  app.innerHTML='<div class="bar"><strong>数検11級　'+(a.i+1)+' / 20</strong><span id="examTime"></span></div><section class="panel"><h2>'+esc(q.prompt)+'</h2>'+q.art+(q.choices?q.choices.map((s,i)=>'<button data-ex-opt="'+i+'" aria-pressed="'+(a.answers[a.i]===s)+'" class="'+(a.answers[a.i]===s?'primary':'')+'">'+esc(s)+'</button>').join(' '):'<label>こたえ <input id="examNumber" inputmode="numeric" autocomplete="off" maxlength="4" value="'+esc(a.answers[a.i])+'"></label>')+'</section><div class="bottom">'+(a.i?btn('examPrev','まえへ'):'')+(a.i<19?btn('examNext','つぎへ'):btn('examFinish','提出して採点'))+'</div>';
+  const timed=fn=>()=>{if(expire()){navigate('examResult');return}fn()};
+  if(q.choices)app.querySelectorAll('[data-ex-opt]').forEach((b,i)=>b.onclick=timed(()=>{a.answers[a.i]=q.choices[i];save();renderExam(app)}));
+  else $('#examNumber').oninput=timed(()=>{const el=$('#examNumber');el.value=el.value.normalize('NFKC').replace(/[^0-9]/g,'').replace(/^0+(?=\d)/,'');a.answers[a.i]=el.value;save()});
+  if($('#examPrev'))$('#examPrev').onclick=timed(()=>{a.i--;save();renderExam(app)});
+  if($('#examNext'))$('#examNext').onclick=timed(()=>{a.i++;save();renderExam(app)});
+  if($('#examFinish'))$('#examFinish').onclick=timed(()=>{const missing=a.answers.filter(v=>v==='').length;if(confirm((missing?'未回答が'+missing+'問あります。':'')+'提出して採点しますか？')){finish();navigate('examResult')}});
+  function tick(){if(view!=='examRun'){clearInterval(timer);return}if(expire()){navigate('examResult');return}const sec=Math.max(0,Math.ceil((a.deadline-Date.now())/1000));$('#examTime').textContent='のこり '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
+  timer=setInterval(tick,400);tick();resize();
+ }
+ return {renderExam,history,generate,grade};
+})();
+"""
+
+def _geometry_exam_frontend(frontend):
+    anchor = 'function navigate(v){'
+    assert frontend.count(anchor) == 1
+    frontend = frontend.replace(anchor, EXAM11_JS + '\n' + anchor, 1)
+    for before, after in [('<button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button>', '<button class="mode" data-nav="exam"><strong>数検検定</strong><span>数検11級 · 20問・40分</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button><button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button>'), ("else if(view==='settings'){", "else if(['exam','examRun','examResult'].includes(view)){exam11.renderExam(app)}\nelse if(view==='settings'){"), ('<h2>学習記録</h2>', '<h2>学習記録</h2>${exam11.history()}')]:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
+    return frontend
+
+
 @st.cache_resource
 def get_component(packed_html):
     frontend = __import__('zlib').decompress(__import__('base64').b64decode(packed_html)).decode()
@@ -1462,6 +1570,7 @@ document.addEventListener('click',e=>{
     frontend = frontend.replace('const SESSION_QUESTIONS=4;', 'const SESSION_QUESTIONS=10;', 1)
     frontend = _geometry_interval_merge_frontend(frontend)
     frontend = _mic_raw_frontend(frontend)
+    frontend = _geometry_exam_frontend(frontend)
     frontend = _geometry_preview_frontend(frontend)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
