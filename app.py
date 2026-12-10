@@ -1344,6 +1344,22 @@ def _geometry_preview_frontend(frontend):
 
 EXAM11_JS = r"""
 const exam11 = (() => {
+ const wording={"まるが いちばん すくないのは どれ？": "丸が一番少ないのはどれ？", "こと おなじ かずの まとまりは どれ？": "個と同じ数のまとまりはどれ？", "おなじ じめんから はかります。いちばん ひくいのは どれ？": "同じ地面から測ります。一番低いのはどれ？", "いろの ついた ところは、ちいさい しかく なんこぶん？": "色の付いた部分は、小さい四角何個分？", "シールが ": "シールが", "まい。きのう ": "枚。昨日", "まい、きょう ": "枚、今日", "まい つかいました。": "枚使いました。", " きょうは きのうより なんまい おおく つかった？": "今日は昨日より何枚多く使った？", " のこりは なんまい？": "残りは何枚？", "おなじ ながさの ぼうが ": "同じ長さの棒が", "ほん。１ぺんに １ぽんずつ、ぜんぶ つかうと どの かたちが できる？": "本。各辺に棒を1本ずつ、全部使うとどの形ができる？", "みじかい ぼう２ほんと、ながい ぼう２ほん。１ぺんに １ぽんずつ、４ほんぜんぶで つくれるのは？": "短い棒が2本、長い棒が2本あります。各辺に棒を1本ずつ使い、4本全部で作れるのはどれ？", "つみきを すきまなく つみました。": "積み木を隙間なく積みました。", "の めんが ある つみきは なんこ？": "の面がある積み木は何個？", " の りょうほうが ぬられた つみきは なんこ？": "の両方が塗られた積み木は何個？", "あか": "赤", "みどり": "緑", "あお": "青", " と ": "と", "こたえ": "答え", "ふりかえる": "振り返る", "つづきから": "続きから", "はじめる": "始める", "まえへ": "前へ", "つぎへ": "次へ", "のこり ": "残り "};
+ const readings={"正三角形": "せいさんかくけい", "正方形": "せいほうけい", "五角形": "ごかくけい", "数検": "すうけん", "級": "きゅう", "検定": "けんてい", "丸": "まる", "一番": "いちばん", "少": "すく", "同": "おな", "数字": "すうじ", "数": "かず", "地面": "じめん", "測": "はか", "低": "ひく", "色": "いろ", "付": "つ", "部分": "ぶぶん", "小": "ちい", "四角": "しかく", "何個分": "なんこぶん", "個": "こ", "枚": "まい", "昨日": "きのう", "今日": "きょう", "使": "つか", "何枚": "なんまい", "多": "おお", "残": "のこ", "長": "なが", "棒": "ぼう", "各辺": "かくへん", "全部": "ぜんぶ", "形": "かたち", "短": "みじか", "作": "つく", "積み木": "つみき", "隙間": "すきま", "積": "つ", "赤": "あか", "緑": "みどり", "青": "あお", "面": "めん", "何個": "なんこ", "両方": "りょうほう", "塗": "ぬ", "答": "こた", "振": "ふ", "返": "かえ", "続": "つづ", "始": "はじ", "前": "まえ", "次": "つぎ", "結果": "けっか", "問": "もん", "合格": "ごうかく", "到達": "とうたつ", "未回答": "みかいとう", "正答": "せいとう", "記録": "きろく", "端末": "たんまつ", "消": "け", "音声入力": "おんせいにゅうりょく", "対応": "たいおう", "選": "えら", "話": "はな", "聞": "き", "取": "と", "一度": "いちど", "使用": "しよう", "許可": "きょか", "押": "お", "開始": "かいし", "練習": "れんしゅう", "分": "ふん", "時間内": "じかんない", "時間": "じかん", "進": "すす", "見": "み", "直": "なお", "提出": "ていしゅつ", "採点": "さいてん", "保存": "ほぞん", "終": "お", "画面": "がめん", "閉": "と"};
+
+ const wordPattern=new RegExp(Object.keys(wording).sort((a,b)=>b.length-a.length).join('|'),'g');
+ const readingPattern=new RegExp(Object.keys(readings).sort((a,b)=>b.length-a.length).join('|')+'|本','g');
+ function annotated(text,plain=false){
+  text=text.replace(wordPattern,k=>wording[k]).replace(/(正方形|正三角形|五角形)（[ぁ-ん]+）/g,'$1');
+  return text.replace(readingPattern,(k,pos)=>{
+   const last=text[pos-1];
+   let y=readings[k];
+   if(k==='本')y='1680'.includes(last)?'ぽん':last==='3'?'ぼん':'ほん';
+   if(k==='分'&&last==='0')y='ぷん';
+   return plain?k+'（'+y+'）':'<ruby>'+k+'<rt>'+y+'</rt></ruby>';
+  });
+ }
+ function rubyHTML(html){return html.split(/(<[^>]+>)/g).map(t=>t.startsWith('<')?t:annotated(t)).join('')}
  const duration=40*60*1000;
  const random=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=random(0,i);[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -1405,7 +1421,7 @@ const exam11 = (() => {
   owner=key;state={active:null,results:[]};
   try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&Array.isArray(saved.results))state=saved}catch(e){}
  }
- function save(){try{localStorage.setItem(owner,JSON.stringify(state))}catch(e){if(!window.examStorageWarning){window.examStorageWarning=true;alert('この端末に保存できません。検定が終わるまで画面を閉じないでください。')}}}
+ function save(){try{localStorage.setItem(owner,JSON.stringify(state))}catch(e){if(!window.examStorageWarning){window.examStorageWarning=true;alert(annotated('この端末に保存できません。検定が終わるまで画面を閉じないでください。',true))}}}
  function grade(a){return a.qs.reduce((n,q,i)=>n+(q.answer===a.answers[i]),0)}
  function finish(){
   const a=state.active;if(!a)return;
@@ -1416,7 +1432,7 @@ const exam11 = (() => {
  function report(a){
   return '<h2>数検11級の結果</h2><p><b>'+a.score+' / 20問</b>　'+(a.score>=14?'合格ラインに到達':'合格ラインは14問')+'</p><details><summary>答えをふりかえる</summary>'+a.qs.map((q,i)=>'<p><b>'+(i+1)+'　'+(a.answers[i]===q.answer?'○':'×')+'</b> '+esc(q.prompt)+'</p>'+q.art+'<p>あなたの答え：'+esc(a.answers[i]||'未回答')+'　正答：'+esc(q.answer)+'</p>').join('')+'</details>';
  }
- function history(){load();expire();return state.results.length?'<section class="panel"><strong>数検11級の記録（この端末）</strong>'+state.results.map(a=>'<p>'+esc(new Date(a.finished).toLocaleString('ja-JP'))+'　'+a.score+' / 20問</p>').join('')+'</section>':''}
+ function history(){load();expire();return rubyHTML(state.results.length?'<section class="panel"><strong>数検11級の記録（この端末）</strong>'+state.results.map(a=>'<p>'+esc(new Date(a.finished).toLocaleString('ja-JP'))+'　'+a.score+' / 20問</p>').join('')+'</section>':'')}
  let listening=null;
  function stopMic(){
   const previous=listening;
@@ -1453,42 +1469,42 @@ const exam11 = (() => {
   if(a.inputMode!=='voice')return;
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   const mic=$('#examMic'),status=$('#examHeard');
-  if(!Recognition){mic.disabled=true;status.textContent=' 音声入力に対応していません。テンキーを選んでください。';return}
+  if(!Recognition){mic.disabled=true;status.innerHTML=rubyHTML(' 音声入力に対応していません。テンキーを選んでください。');return}
   mic.onclick=timed(()=>{
    stopMic();stopVoice();
    const r=new Recognition();listening=r;
    const current=()=>listening===r&&view==='examRun'&&$('#examNumber')===input;
    r.lang='ja-JP';r.continuous=false;r.interimResults=false;r.maxAlternatives=5;
-   status.textContent=' 数字を話してください。';mic.disabled=true;
+   status.innerHTML=rubyHTML(' 数字を話してください。');mic.disabled=true;
    let reported=false;
    r.onresult=e=>{if(!current())return;
     timed(()=>{const candidates=Array.from(e.results[e.resultIndex]||[]);const n=candidates.map(x=>spokenNumber(x.transcript)).find(x=>x!==null);
-     reported=true;if(n!==undefined){write(n);status.textContent=' 「'+n+'」と聞き取りました。'}else status.textContent=' もう一度、数字を話してください。';
+     reported=true;if(n!==undefined){write(n);status.innerHTML=rubyHTML(' 「'+n+'」と聞き取りました。')}else status.innerHTML=rubyHTML(' もう一度、数字を話してください。');
     })();
    };
-   r.onerror=e=>{if(current()){reported=true;status.textContent=e.error==='not-allowed'?' マイクの使用を許可するか、テンキーを選んでください。':' 聞き取れませんでした。もう一度マイクを押してください。'}};
-   r.onend=()=>{if(!current())return;listening=null;mic.disabled=false;if(!reported)status.textContent=' もう一度マイクを押してください。'};
-   try{r.start()}catch(e){stopMic();mic.disabled=false;status.textContent=' マイクを開始できません。テンキーも使えます。'}
+   r.onerror=e=>{if(current()){reported=true;status.innerHTML=rubyHTML(e.error==='not-allowed'?' マイクの使用を許可するか、テンキーを選んでください。':' 聞き取れませんでした。もう一度マイクを押してください。')}};
+   r.onend=()=>{if(!current())return;listening=null;mic.disabled=false;if(!reported)status.innerHTML=rubyHTML(' もう一度マイクを押してください。')};
+   try{r.start()}catch(e){stopMic();mic.disabled=false;status.innerHTML=rubyHTML(' マイクを開始できません。テンキーも使えます。')}
   });
  }
  function renderExam(app){
   stopMic();
   load();clearInterval(timer);if(expire())view='examResult';
   const btn=(id,text)=>'<button type="button" id="'+id+'">'+text+'</button>';
-  if(view==='examResult'&&state.results.length){app.innerHTML=report(state.results[0])+btn('examBack','数検検定へ');$('#examBack').onclick=()=>navigate('exam');resize();return}
+  if(view==='examResult'&&state.results.length){app.innerHTML=rubyHTML(report(state.results[0])+btn('examBack','数検検定へ'));$('#examBack').onclick=()=>navigate('exam');resize();return}
   if(view!=='examRun'||!state.active){
-   app.innerHTML='<h2>数検検定</h2><section class="panel"><h3>数検11級</h3><p>練習検定　20問・40分</p><p>開始すると時間が進みます。時間内は答えを見直せます。</p>'+btn('examStart',state.active?'つづきから':'検定をはじめる')+'</section>';
+   app.innerHTML=rubyHTML('<h2>数検検定</h2><section class="panel"><h3>数検11級</h3><p>練習検定　20問・40分</p><p>開始すると時間が進みます。時間内は答えを見直せます。</p>'+btn('examStart',state.active?'つづきから':'検定をはじめる')+'</section>');
    $('#examStart').onclick=()=>{if(!state.active){state.active={id:uuid(),deadline:Date.now()+duration,qs:generate(),answers:Array(20).fill(''),i:0};save()}navigate('examRun')};resize();return;
   }
   const a=state.active,q=a.qs[a.i];
-  app.innerHTML='<div class="bar"><strong>数検11級　'+(a.i+1)+' / 20</strong><span id="examTime"></span></div><section class="panel"><h2>'+esc(q.prompt)+'</h2>'+q.art+(q.choices?q.choices.map((s,i)=>'<button data-ex-opt="'+i+'" aria-pressed="'+(a.answers[a.i]===s)+'" class="'+(a.answers[a.i]===s?'primary':'')+'">'+esc(s)+'</button>').join(' '):numberControls(a))+'</section><div class="bottom">'+(a.i?btn('examPrev','まえへ'):'')+(a.i<19?btn('examNext','つぎへ'):btn('examFinish','提出して採点'))+'</div>';
+  app.innerHTML=rubyHTML('<div class="bar"><strong>数検11級　'+(a.i+1)+' / 20</strong><span id="examTime"></span></div><section class="panel"><h2>'+esc(q.prompt)+'</h2>'+q.art+(q.choices?q.choices.map((s,i)=>'<button data-ex-opt="'+i+'" aria-pressed="'+(a.answers[a.i]===s)+'" class="'+(a.answers[a.i]===s?'primary':'')+'">'+esc(s)+'</button>').join(' '):numberControls(a))+'</section><div class="bottom">'+(a.i?btn('examPrev','まえへ'):'')+(a.i<19?btn('examNext','つぎへ'):btn('examFinish','提出して採点'))+'</div>');
   const timed=fn=>()=>{if(expire()){navigate('examResult');return}fn()};
   if(q.choices)app.querySelectorAll('[data-ex-opt]').forEach((b,i)=>b.onclick=timed(()=>{a.answers[a.i]=q.choices[i];save();renderExam(app)}));
   else bindNumber(a,app,timed);
   if($('#examPrev'))$('#examPrev').onclick=timed(()=>{a.i--;save();renderExam(app)});
   if($('#examNext'))$('#examNext').onclick=timed(()=>{a.i++;save();renderExam(app)});
-  if($('#examFinish'))$('#examFinish').onclick=timed(()=>{const missing=a.answers.filter(v=>v==='').length;if(confirm((missing?'未回答が'+missing+'問あります。':'')+'提出して採点しますか？')){finish();navigate('examResult')}});
-  function tick(){if(view!=='examRun'){clearInterval(timer);return}if(expire()){navigate('examResult');return}const sec=Math.max(0,Math.ceil((a.deadline-Date.now())/1000));$('#examTime').textContent='のこり '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
+  if($('#examFinish'))$('#examFinish').onclick=timed(()=>{const missing=a.answers.filter(v=>v==='').length;if(confirm(annotated((missing?'未回答が'+missing+'問あります。':'')+'提出して採点しますか？',true))){finish();navigate('examResult')}});
+  function tick(){if(view!=='examRun'){clearInterval(timer);return}if(expire()){navigate('examResult');return}const sec=Math.max(0,Math.ceil((a.deadline-Date.now())/1000));$('#examTime').innerHTML=annotated('残り ') +Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
   timer=setInterval(tick,400);tick();resize();
  }
  return {renderExam,history,generate,grade,stopMic};
@@ -1499,7 +1515,7 @@ def _geometry_exam_frontend(frontend):
     anchor = 'function navigate(v){'
     assert frontend.count(anchor) == 1
     frontend = frontend.replace(anchor, EXAM11_JS + '\n' + anchor + 'exam11.stopMic();', 1)
-    for before, after in [('<button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button>', '<button class="mode" data-nav="exam"><strong>数検検定</strong><span>数検11級 · 20問・40分</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button><button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button>'), ("else if(view==='settings'){", "else if(['exam','examRun','examResult'].includes(view)){exam11.renderExam(app)}\nelse if(view==='settings'){"), ('<h2>学習記録</h2>', '<h2>学習記録</h2>${exam11.history()}')]:
+    for before, after in [('<button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button>', '<button class="mode" data-nav="exam"><strong><ruby>数検<rt>すうけん</rt></ruby><ruby>検定<rt>けんてい</rt></ruby></strong><span><ruby>数検<rt>すうけん</rt></ruby>11<ruby>級<rt>きゅう</rt></ruby> · 20<ruby>問<rt>もん</rt></ruby>・40<ruby>分<rt>ぷん</rt></ruby></span></button><button class="mode" data-nav="settings"><strong>設定</strong><span>音声のON・OFF</span></button><button class="mode" data-nav="records"><strong>学習記録</strong><span>分野ごとの理解を確認</span></button>'), ("else if(view==='settings'){", "else if(['exam','examRun','examResult'].includes(view)){exam11.renderExam(app)}\nelse if(view==='settings'){"), ('<h2>学習記録</h2>', '<h2>学習記録</h2>${exam11.history()}')]:
         assert frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
     return frontend
