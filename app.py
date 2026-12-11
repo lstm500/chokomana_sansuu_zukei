@@ -1756,12 +1756,16 @@ function createExam(level){
   if(key===owner && state)return;
   owner=key;state={active:null,results:[]};
   try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&Array.isArray(saved.results))state=saved}catch(e){}
+  if(!state.passed && state.results.some(r=>r.score>=pass)){
+   state.passed=true;save();
+  }
  }
  function save(){try{localStorage.setItem(owner,JSON.stringify(state))}catch(e){if(!window.examStorageWarning){window.examStorageWarning=true;alert(annotated('この端末に保存できません。検定が終わるまで画面を閉じないでください。',true))}}}
  function grade(a){return a.qs.reduce((n,q,i)=>n+(q.answer===a.answers[i]),0)}
  function finish(){
   const a=state.active;if(!a)return;
   a.finished=Math.min(Date.now(),a.deadline);a.score=grade(a);
+  if(a.score>=pass)state.passed=true;
   state.results=[a,...state.results.filter(r=>r.id!==a.id).map(({id,finished,score})=>({id,finished,score}))].slice(0,20);state.active=null;save();
  }
  function expire(){if(state.active&&Date.now()>=state.active.deadline){finish();return true}return false}
@@ -1856,13 +1860,15 @@ function createExam(level){
   function tick(){if(view!=='examRun'){clearInterval(timer);return}if(expire()){navigate('examResult');return}const sec=Math.max(0,Math.ceil((a.deadline-Date.now())/1000));$('#examTime').innerHTML=annotated('残り ') +Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
   timer=setInterval(tick,400);tick();resize();
  }
- return {renderExam,history,generate,grade,stopMic};
+ function hasPassed(){load();expire();return state.passed===true}
+ return {renderExam,history,generate,grade,stopMic,hasPassed};
 }
 const exam11=createExam(11),exam10=createExam(10),exam9=createExam(9),exam8=createExam(8),exam7=createExam(7),exam6=createExam(6),exam5a=createExam('5a'),exam5b=createExam('5b'),exam4a=createExam('4a'),exam4b=createExam('4b');
 let currentExam=exam11;
 function renderExamMenu(app){
- app.innerHTML='<h2><ruby>数検検定<rt>すうけんけんてい</rt></ruby></h2><div class="modes exam-grades">'+ [11,10,9,8,7,6,'5a','5b','4a','4b'].map(n=>'<button class="mode" id="grade'+n+'"><strong><ruby>数検<rt>すうけん</rt></ruby>'+(typeof n==='string'?n[0]:n)+'<ruby>級<rt>きゅう</rt></ruby>'+ (typeof n==='string'?(n.endsWith('a')?1:2)+'<ruby>次<rt>じ</rt></ruby>':'')+'</strong><span>'+examFormat(n).total+'<ruby>問<rt>もん</rt></ruby>・'+examFormat(n).minutes+'<ruby>分<rt>ぷん</rt></ruby></span></button>').join('')+'</div>';
- for(const [n,exam] of [[11,exam11],[10,exam10],[9,exam9],[8,exam8],[7,exam7],[6,exam6],['5a',exam5a],['5b',exam5b],['4a',exam4a],['4b',exam4b]])$('#grade'+n).onclick=()=>{currentExam=exam;navigate('examIntro')};
+ const entries=[[11,exam11],[10,exam10],[9,exam9],[8,exam8],[7,exam7],[6,exam6],['5a',exam5a],['5b',exam5b],['4a',exam4a],['4b',exam4b]];
+ app.innerHTML='<h2><ruby>数検検定<rt>すうけんけんてい</rt></ruby></h2><div class="modes exam-grades">'+ entries.map(([n,exam])=>{const passed=exam.hasPassed();return '<button class="mode'+(passed?' exam-passed':'')+'" id="grade'+n+'"><strong><ruby>数検<rt>すうけん</rt></ruby>'+(typeof n==='string'?n[0]:n)+'<ruby>級<rt>きゅう</rt></ruby>'+ (typeof n==='string'?(n.endsWith('a')?1:2)+'<ruby>次<rt>じ</rt></ruby>':'')+'</strong><span>'+examFormat(n).total+'<ruby>問<rt>もん</rt></ruby>・'+examFormat(n).minutes+'<ruby>分<rt>ぷん</rt></ruby></span>'+ (passed?'<b class="exam-pass-mark" role="img" aria-label="合格">合</b>':'')+'</button>'}).join('')+'</div>';
+ for(const [n,exam] of entries)$('#grade'+n).onclick=()=>{currentExam=exam;navigate('examIntro')};
  resize();
 }
 """
@@ -1871,6 +1877,8 @@ def _geometry_exam_frontend(frontend):
     menu_css = """
     .exam-grades {grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
     .exam-grades > .mode {width:100%;min-width:0;min-height:88px;padding:12px 14px;gap:4px}
+    .exam-grades > .exam-passed {position:relative;padding-right:clamp(46px,8vw,66px)}
+    .exam-pass-mark {position:absolute;right:clamp(6px,1.5vw,14px);top:50%;transform:translateY(-50%);width:clamp(34px,7vw,46px);aspect-ratio:1;border:3px solid currentColor;border-radius:50%;display:grid;place-items:center;color:#a42f24;font-size:clamp(21px,4vw,30px);font-weight:750;line-height:1;pointer-events:none}
     @media (max-width:300px){.exam-grades {grid-template-columns:1fr}}
     """
     frontend = frontend.replace('</head>', '<style>' + menu_css + '</style></head>', 1)
