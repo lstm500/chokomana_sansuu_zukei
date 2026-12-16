@@ -1244,6 +1244,14 @@ def cm_level_gates(config,profile,request=requests.request):
         average=sum(r['correct_count']/r['total_count'] for r in recent)/len(recent) if recent else None
         unlocked=len(recent)>=CM_LEVEL_GATE_ROUNDS and average is not None and average>CM_LEVEL_GATE_RATE
         gates[key]={'locked':not unlocked,'previous':prev,'count':len(recent),'average':None if average is None else round(average,4),'status':'checked'}
+    # 集約アプリが「進む条件」を満たした級の次の級に付けた鍵の解除（一度開いたら開いたまま）。
+    try:
+        rows=cm_rest(config,'GET','/rest/v1/chokomana_graduation_states',request,params={'profile_id':'eq.'+profile,'source_app':'eq.geometry','select':'profile_id,items','limit':'1'})
+        items=(rows[0].get('items') or {}) if isinstance(rows,list) and rows and str(rows[0].get('profile_id'))==str(profile) else {}
+        for key in gates:
+            if isinstance((items.get('unlock:geometry.level.'+key) or {}).get('record'),dict):
+                gates[key].update(locked=False,status='unlocked_by_plan')
+    except Exception:pass
     return gates
 
 LEVEL_GATE_JS_PATCHES=[
