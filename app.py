@@ -2277,6 +2277,7 @@ document.addEventListener('click',e=>{
     frontend = _geometry_preview_frontend(frontend)
     frontend = _trial_lab_frontend(frontend)
     frontend = _priority_select_frontend(frontend)
+    frontend = _calc_plan_frontend(frontend)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
@@ -3843,6 +3844,80 @@ for _question in BANK:
         or (_question['level'] == 'beginner' and _question['family'] == 'blocks')
         or bool(_question.get('calculation_challenge'))
     )
+
+
+# 2026-12-17：計算チャレンジを「今日やること」に出せるよう、図形の級とは別の単元として登録する。
+# 単元ID：geometry.calc.foundation（計算チャレンジ・基礎級）→ geometry.calc.beginner（計算チャレンジ・初級）。
+# 問題IDは変えず、所属する単元（menu_ids）だけを計算チャレンジに分ける。どの級からでも始められる（鍵なし）。
+CM_CALC_LEVELS = [lv for lv in ('foundation', 'beginner')
+                  if any(q['level'] == lv and q.get('is_calculation') for q in BANK)]
+
+def cm_split_calculation_catalog(version, entries, meta, bank):
+    calc_source = {q['id'] for q in bank if q.get('is_calculation')}
+    calc_qids = {meta[sid]['question_id']: sid for sid in calc_source if sid in meta}
+    new_version = 'geometry.course.' + cm_hash({'base': version, 'calculation_menus': 'v1', 'levels': CM_CALC_LEVELS})[:20]
+    out, level_menus = [], {}
+    for e in entries:
+        e = dict(e, content_version=new_version, payload=dict(e['payload']))
+        if e['entry_type'] == 'question' and e['entry_id'] in calc_qids:
+            level = BY_ID[calc_qids[e['entry_id']]]['level']
+            e['payload']['menu_ids'] = ['geometry.calc.' + level]
+        if e['entry_type'] == 'menu':
+            level_menus[e['payload']['difficulty_id']] = e
+        out.append(e)
+    def skills_of(level, calc):
+        return sorted({meta[sid]['skill_ids'][0] for sid in meta
+                       if BY_ID[sid]['level'] == level and bool(BY_ID[sid].get('is_calculation')) == calc})
+    for level, e in level_menus.items():
+        ids = skills_of(level, False)
+        e['payload'].update(skill_ids=ids, available_skill_ids=ids)
+    for order, level in enumerate(CM_CALC_LEVELS, 1):
+        base = level_menus[level]['payload']
+        ids = skills_of(level, True)
+        name = LEVELS[level]['name']
+        nxt = ['geometry.calc.' + CM_CALC_LEVELS[order]] if order < len(CM_CALC_LEVELS) else []
+        out.append(dict(schema_version=1, source_app='geometry', entry_type='menu', entry_id='geometry.calc.' + level,
+                        content_version=new_version,
+                        payload={**base, 'menu_id': 'geometry.calc.' + level, 'label': '計算チャレンジ・' + name,
+                                 'category_label': '計算チャレンジ', 'difficulty_order': order,
+                                 'progression_group_id': 'geometry.calculation', 'mode_options': ['challenge'],
+                                 'next_menu_ids': nxt, 'skill_ids': ids, 'available_skill_ids': ids,
+                                 'selection_instructions': '計算チャレンジを選び、' + name + 'を選択する。'}))
+    new_meta = {}
+    for sid, m in meta.items():
+        m = dict(m, content_version=new_version)
+        if sid in calc_source:
+            m['menu_id'] = 'geometry.calc.' + BY_ID[sid]['level']
+        new_meta[sid] = m
+    return new_version, out, new_meta
+
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_split_calculation_catalog(CM_CONTENT_VERSION, CM_CATALOG, CM_META, BANK)
+CM_QUESTIONS = {e['entry_id']: e['payload'] for e in CM_CATALOG if e['entry_type'] == 'question'}
+CM_CATALOG_HISTORY += CM_CATALOG
+CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
+CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
+
+
+def _calc_plan_frontend(frontend):
+    """計算チャレンジを独立した単元（geometry.calc.<級>）として記録し、「今日やること」から開けるようにする。"""
+    patches = [
+        # 記録する単元IDを、計算チャレンジなら geometry.calc.<級> にする。今日やることの課題と同じ単元なら課題IDを付ける。
+        ("context={plan_item_id:!calculationChallenge&&cmPlanAssignment?.menu_id==='geometry.level.'+level?cmPlanAssignment.plan_item_id:null,",
+         "const cmMenuId=(calculationChallenge?'geometry.calc.':'geometry.level.')+level;context={plan_item_id:cmPlanAssignment?.menu_id===cmMenuId?cmPlanAssignment.plan_item_id:null,"),
+        ("attempt_id:id(),menu_id:'geometry.level.'+level,level,",
+         "attempt_id:id(),menu_id:cmMenuId,level,"),
+        ("progression_group_id:'geometry.course',mode:",
+         "progression_group_id:String(context.menu_id).startsWith('geometry.calc.')?'geometry.calculation':'geometry.course',mode:"),
+        # 今日やることから計算チャレンジの課題を開いたときは、計算チャレンジのその級で始める。
+        ("if(parts.length!==3||parts[0]!=='geometry'||parts[1]!=='level'||!Object.prototype.hasOwnProperty.call(LEVELS,parts[2])){",
+         "if(parts.length!==3||parts[0]!=='geometry'||!(parts[1]==='level'||(parts[1]==='calc'&&['foundation','beginner'].includes(parts[2])))||!Object.prototype.hasOwnProperty.call(LEVELS,parts[2])){"),
+        ("mode=a.mode==='learn'?'learn':'challenge';calculationChallenge=false;start(parts[2]);",
+         "calculationChallenge=parts[1]==='calc';mode=!calculationChallenge&&a.mode==='learn'?'learn':'challenge';start(parts[2]);"),
+    ]
+    for before, after in patches:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
+    return frontend
 
 
 
