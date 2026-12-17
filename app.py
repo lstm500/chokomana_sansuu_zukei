@@ -2278,6 +2278,7 @@ document.addEventListener('click',e=>{
     frontend = _trial_lab_frontend(frontend)
     frontend = _priority_select_frontend(frontend)
     frontend = _calc_plan_frontend(frontend)
+    frontend = _bridge_lab_frontend(frontend)
     digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
@@ -4572,6 +4573,474 @@ def _ruby_bare_kanji(a): return re.findall(r'[一-鿿々]',re.sub(r'\{[^{}]*\}',
 _RUBY_D = _ruby_load(RUBY_DICT)
 for _question in BANK:
     _question['prompt_ruby'] = _ruby_annotate(_question['prompt'], _RUBY_D)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2026-12-17 準中級（基礎級と中級のあいだ）：中級・中学受験の図形のもとになる知識を、
+# 教科書のように「まなぶ（知識の解説）」→「例題」の順で定着させる。
+# 角の大きさ・一直線・三角形と多角形の角の和・合同・方眼の面積・長方形／三角形／平行四辺形の面積のもと・
+# 体積のもと・何倍（比のもと）。ななめの辺を高さとして使う、ちがい（ひき算）と何倍の混同、
+# 見えない積み木を数えない、などの落とし穴を例題と選択肢に入れる。
+# 中級は、準中級のチャレンジ直近10回の平均正答率が90%をこえるまで鍵をかける。
+# 円周率を使うおうぎ形は、中級では早いので上級へ移す。
+# ─────────────────────────────────────────────────────────────────────────────
+LEVELS = {k: v for k, v in [
+    *[(k, v) for k, v in LEVELS.items() if k in ('beginner', 'foundation')],
+    ('preintermediate', dict(name='準中級', scope='中級への橋渡し（受験算数のもと）',
+                             focus='角の大きさ・角の和・合同・面積と体積のもと・何倍（比のもと）',
+                             bridge='知っていることを使って、新しい形を求められる形に直す')),
+    *[(k, v) for k, v in LEVELS.items() if k not in ('beginner', 'foundation')],
+]}
+TOPICS = {k: v['name'] for k, v in LEVELS.items()}
+CM_LEVEL_GATES = {'intermediate': 'preintermediate', **CM_LEVEL_GATES}
+
+for _question in BANK:
+    if _question['family'] == 'sector' and _question['level'] == 'intermediate':
+        _question['level'] = _question['topic'] = 'advanced'
+        _question['bridge'] = LEVELS['advanced']['bridge']
+
+# 準中級の文章で使う言葉のふりがな（共通の辞書にないもの）。
+BRIDGE_RUBY = """\
+{度|ど}
+{回|まわ}る
+{回|まわ}す
+{回|まわ}し
+{半周|はんしゅう}
+{求|もと}め
+{一直線|いっちょくせん}
+{引|ひ}
+{変|か}わ
+か{所|しょ}
+{集|あつ}
+{気|き}を
+{六角形|ろっかくけい}
+{裏返|うらがえ}
+{使|つか}
+{方眼|ほうがん}
+{平方|へいほう}センチ
+{立方|りっぽう}センチ
+{囲|かこ}
+{部分|ぶぶん}
+{直|なお}せ
+{垂直|すいちょく}
+{移|うつ}
+{切|き}
+{積|つ}み
+{考|かんが}え
+ひき{算|ざん}
+{級|きゅう}
+{入|はい}り
+"""
+_BRIDGE_RUBY_D = {**_ruby_load(BRIDGE_RUBY), **_RUBY_D}
+
+BRIDGE_LAB_PLANS = {
+    # family: (分類, 単元名, 見方・発見, 保つ条件)
+    'bridge_turn': ('count_compare', '角の大きさ（度）', '1周は360°。同じ大きさに分けた1つ分は 360÷分けた数', '1周＝360°と分ける数'),
+    'bridge_straight': ('count_compare', '一直線は180°', '一直線を2つに分けた角は、合わせるといつも180°', '一直線と分ける線'),
+    'bridge_tri_sum': ('congruence_symmetry', '三角形の角の和', '三角形の3つの角を集めると一直線で180°', '三角形の3つの角'),
+    'bridge_poly_sum': ('area_decomposition', '四角形・五角形の角の和', '1つの頂点から対角線で三角形に分け、180°×三角形の数', '多角形の頂点の数'),
+    'bridge_congruent': ('congruence_symmetry', '合同', '回したり裏返したりしてぴったり重なる形が合同。大きさがちがうと合同ではない', '辺の長さと角の大きさ'),
+    'bridge_grid': ('area_decomposition', '方眼で面積', '面積は1cm²のマスの数。ななめの形は、囲んだ長方形からいらない部分を引く', '方眼と形の頂点'),
+    'bridge_rect': ('area_measure', '長方形の面積', '1だんのマスの数×だんの数＝たて×よこ', 'たてとよこの長さ'),
+    'bridge_tri_half': ('area_measure', '三角形の面積のもと', '同じ三角形2つで平行四辺形。底辺×高さ÷2。高さは底辺に垂直な長さ', '底辺と、底辺に垂直な高さ'),
+    'bridge_para': ('area_decomposition', '平行四辺形の面積のもと', '切って移すと長方形。底辺×高さ。ななめの辺は使わない', '底辺と高さ'),
+    'bridge_cubes': ('solid_measure', '体積のもと', '体積は1cm³の積み木の数。1だんの数×だんの数。見えない積み木も数える', 'たて・よこ・高さ'),
+    'bridge_times': ('similarity_ratio', '何倍かを考える（比のもと）', '何倍は「いくつ分」。高さが同じなら面積は底辺と同じ倍になる', '高さが同じこと'),
+}
+
+BRIDGE_LESSONS = {
+    'bridge_turn': ['角の大きさは「度（°）」であらわします。1周をちょうど360こに分けた1つ分が1°です。',
+                    '1周は360°、半周は180°、4分の1周は90°（直角）です。',
+                    '同じ大きさに分けると、1つ分は「360÷分けた数」で求められます。下のボタンで分けてみよう。'],
+    'bridge_straight': ['まっすぐな線（一直線）の上の1点から線を引くと、角が2つに分かれます。',
+                        '2つの角を合わせると半周なので、いつも180°です。',
+                        'スライダーで線を動かして、赤と青を合わせた大きさが変わらないか見てみよう。'],
+    'bridge_tri_sum': ['三角形には角が3つあります。',
+                       '3つの角を切りとって1か所に集めると、ぴったり一直線にならびます。',
+                       '一直線は180°。だから、どんな三角形でも3つの角を合わせると180°です。ボタンで集めてみよう。'],
+    'bridge_poly_sum': ['四角形や五角形は、1つの頂点から対角線を引くと、いくつかの三角形に分けられます。',
+                        '三角形1つの角の和は180°。三角形の数がわかれば、全部の角の和がわかります。',
+                        'まん中の1点から分けると、まん中にいらない角（360°）ができるので気をつけよう。'],
+    'bridge_congruent': ['回したり、裏返したりして、ぴったり重なる2つの形を「合同」といいます。',
+                         '形が同じでも、大きさがちがうと合同ではありません。',
+                         '「もと」をえらんだ三角形に重ねてみよう。回す・裏返すも使えます。'],
+    'bridge_grid': ['1辺が1cmの正方形の広さを1cm²（1平方センチメートル）といいます。',
+                    '面積は、1cm²のマスがいくつ分あるかであらわします。',
+                    'ななめの辺は1cmではありません。まわりを長方形で囲んで、いらない部分を引くと求められます。'],
+    'bridge_rect': ['長方形の中に、1cm²のマスをすき間なくならべます。',
+                    '1だんにならぶマスの数は、よこの長さと同じ。だんの数は、たての長さと同じです。',
+                    'だから、長方形の面積＝たて×よこ です。ボタンで1だんずつならべてみよう。'],
+    'bridge_tri_half': ['同じ三角形を2つ合わせると、平行四辺形になります。平行四辺形は、長方形と同じ広さに直せます。',
+                        'だから、三角形の面積＝底辺×高さ÷2 です。',
+                        '高さは、底辺に垂直な長さです。ななめの辺の長さを使ってはいけません。'],
+    'bridge_para': ['平行四辺形の左はしを、高さの線で切りとります。',
+                    '切った三角形を右へ移すと、長方形になります。広さは変わりません。',
+                    'だから、平行四辺形の面積＝底辺×高さ です。ななめの辺は使いません。スライダーで移してみよう。'],
+    'bridge_cubes': ['1辺が1cmの立方体の大きさを1cm³（1立方センチメートル）といいます。',
+                     '体積は、1cm³の積み木がいくつ分あるかであらわします。見えない後ろや下にも積み木があります。',
+                     '「1だんの数×だんの数」で数えられます。スライダーで積み上げてみよう。'],
+    'bridge_times': ['「何倍」は、小さいほうがいくつ分あるかを考えます。ちがい（ひき算）とは別のものです。',
+                     '高さが同じ長方形や三角形は、底辺が2倍なら面積も2倍になります。',
+                     'これが、上の級で使う「比」のもとになります。ボタンで左を右にならべてみよう。'],
+}
+
+
+def bridge_lab_questions():
+    SUPPORTED_INTERACTIONS.add('bridge_lab')
+    for family, (category, _skill, discovery, preserve) in BRIDGE_LAB_PLANS.items():
+        LEARNING_PLANS[family] = (category, 'bridge_lab', discovery, preserve)
+    questions = []
+
+    def add(n, family, prompt, correct, wrongs, explanation, hints, params, operation):
+        category, skill, discovery, preserve = BRIDGE_LAB_PLANS[family]
+        choices = [correct, *wrongs]
+        assert len(set(choices)) == 4, (family, n)
+        qid = f'geometry_bridge_{family[7:]}_{n}'
+        shift = int(hashlib.sha256(qid.encode()).hexdigest()[:8], 16) % 4
+        choices = choices[shift:] + choices[:shift]
+        params = dict(params, lab=family[7:], lesson=[_ruby_annotate(t, _BRIDGE_RUBY_D) for t in BRIDGE_LESSONS[family]])
+        q = dict(id=qid, course=True, topic='preintermediate', level='preintermediate', family=family,
+                 visual='bridge_lab', skill=skill, prompt=prompt, alt=skill + '。' + prompt, params=params,
+                 choices=choices, answer=choices.index(correct), ui='reveal', action=skill, control=operation,
+                 bridge=discovery + '。', hints=hints, explanation=explanation, reason_choices=[discovery],
+                 reason_answer=0, is_calculation=False,
+                 learning=dict(category=category, interaction='bridge_lab', goal=skill, operation=operation,
+                               discovery=discovery, invariants=[preserve],
+                               hint_steps=[dict(text=h, focus=skill) for h in hints]))
+        validate_learning_plan(q)
+        questions.append(q)
+
+    # 角の大きさ（度）：時計の長い針。15分＝4分の1周、20分＝3分の1周、10分＝6分の1周。
+    for n, (minute, parts, wrongs) in enumerate([(15, 4, ['15°', '45°', '180°']), (20, 3, ['20°', '60°', '100°']),
+                                                  (10, 6, ['10°', '36°', '100°'])]):
+        add(n, 'bridge_turn', f'時計の長い針は、60分でちょうど1周します。{minute}分では何度回る？', f'{360 // parts}°', wrongs,
+            f'{minute}分は60分を{parts}つに分けた1つ分。1周360°の{parts}分の1なので、360÷{parts}＝{360 // parts}°です。',
+            ['1周は360°だよ。', f'{minute}分は、60分をいくつに分けた1つ分かな？', '360を、分けた数でわろう。'],
+            dict(minute=minute), '時計の円を2・3・4・6・12等分するボタンで、1つ分の角を確かめる。')
+    # 一直線は180°：赤の角がわかれば、青＝180°−赤。360°から引くまちがいを選択肢に入れる。
+    for n, (red, wrongs) in enumerate([(130, ['130°', '230°', '60°']), (75, ['75°', '285°', '115°']),
+                                       (145, ['145°', '215°', '45°'])]):
+        add(n, 'bridge_straight', f'一直線の上の1点から線を引き、角を2つに分けました。赤い角は{red}°です。青い角は何度？',
+            f'{180 - red}°', wrongs,
+            f'一直線は180°。赤と青を合わせて180°なので、青は180−{red}＝{180 - red}°です。360°から引くのはまちがいです。',
+            ['赤と青を合わせると、一直線になるよ。', '一直線は何度かな？'], dict(red=red),
+            'スライダーで線を動かし、赤と青を合わせると一直線のままかを見る。')
+    # 三角形の角の和：直角を忘れる落とし穴（直角三角形）。
+    for n, (a, b, label, wrongs) in enumerate([(50, 70, '角が50°と70°の三角形があります。', ['120°', '240°', '80°']),
+                                               (90, 35, '直角三角形があります。直角ではない角の1つは35°です。', ['145°', '35°', '65°']),
+                                               (45, 45, '角が45°と45°の三角形があります。', ['270°', '45°', '135°'])]):
+        c = 180 - a - b
+        add(n, 'bridge_tri_sum', label + '残りの角は何度？', f'{c}°', wrongs,
+            f'三角形の3つの角を合わせると180°。180−{a}−{b}＝{c}°です。' + ('直角の90°も、わかっている角に入れます。' if a == 90 else ''),
+            ['3つの角を集めると、一直線になるよ。', '一直線は180°。わかっている角を引こう。'] + (['直角は90°だよ。'] if a == 90 else []),
+            dict(angles=[a, b, c], labels=[f'{a}°' if a != 90 else '直角', f'{b}°', '?']),
+            'ボタンで3つの角を1か所に集め、一直線になるのを見る。')
+    # 多角形の角の和：1つの頂点からの対角線。頂点の数×180°にするまちがいを選択肢に入れる。
+    for n, (sides, name, wrongs) in enumerate([(4, '四角形', ['180°', '720°', '540°']), (5, '五角形', ['900°', '360°', '720°']),
+                                               (6, '六角形', ['1080°', '540°', '900°'])]):
+        tri = sides - 2
+        add(n, 'bridge_poly_sum', f'{name}の{sides}つの角を、全部合わせると何度？', f'{180 * tri}°', wrongs,
+            f'1つの頂点から対角線を引くと、三角形が{tri}つできます。180×{tri}＝{180 * tri}°です。頂点の数だけ180°を足すのはまちがいです。',
+            ['1つの頂点から対角線を引いてみよう。', '三角形はいくつできたかな？', '三角形1つの角の和は180°だよ。'],
+            dict(sides=sides), 'ボタンで1つの頂点から対角線を引き、三角形の数を見る。')
+    # 合同：回す・裏返すで重なるもの。大きさだけちがうもの・形が少しちがうものを選択肢に入れる。
+    congruent = [
+        ([[0, 0], [4, 0], [1, 3]], 'B', dict(A='big', B='rot90', C='other'), 'Bは「もと」を回すと、ぴったり重なります。Aは形が同じでも大きさがちがい、Cは角の大きさがちがいます。'),
+        ([[0, 0], [3, 0], [3, 2]], 'C', dict(A='other', B='big', C='flip'), 'Cは「もと」を裏返すと、ぴったり重なります。Bは形が同じでも大きさがちがい、Aは辺の長さがちがいます。'),
+        ([[0, 0], [5, 0], [2, 2]], 'A', dict(A='rot180flip', B='other', C='big'), 'Aは「もと」を回して裏返すと、ぴったり重なります。Cは形が同じでも大きさがちがい、Bは角の大きさがちがいます。'),
+    ]
+    for n, (base, answer, kinds, why) in enumerate(congruent):
+        wrongs = [x for x in ('A', 'B', 'C', 'どれもちがう') if x != answer]
+        add(n, 'bridge_congruent', '「もと」の三角形と合同な三角形はどれ？', answer, wrongs, why,
+            ['合同は、回したり裏返したりしてぴったり重なる形だよ。', '大きさがちがうと、合同ではないよ。', '「もと」を重ねて確かめよう。'],
+            dict(base=base, kinds=kinds), 'えらんだ三角形に「もと」を重ね、回す・裏返すで確かめる。')
+    # 方眼で面積：ななめの正方形（ななめの辺を1cmと数えない）・L字（引く）・直角三角形（半分のマス）。
+    add(0, 'bridge_grid', '1マスが1cm²の方眼に、ななめの正方形があります。面積は何cm²？', '5cm²', ['4cm²', '9cm²', '8cm²'],
+        'まわりの正方形は3×3＝9cm²。外側の4つの三角形は、どれも1cm×2cmの長方形の半分で1cm²。9−4＝5cm²です。ななめの辺は1cmではないので、2×2＝4cm²にはなりません。',
+        ['ななめの辺は、1cmより長いよ。', 'まわりを大きな正方形で囲んでみよう。', 'いらない三角形を引こう。'],
+        dict(w=3, h=3, poly=[[1, 0], [3, 1], [2, 3], [0, 2]], box=[0, 0, 3, 3],
+             cuts=[[[0, 0], [1, 0], [0, 2]], [[1, 0], [3, 0], [3, 1]], [[3, 1], [3, 3], [2, 3]], [[2, 3], [0, 3], [0, 2]]]),
+        'まわりを長方形で囲み、いらない部分に色をぬって確かめる。')
+    add(1, 'bridge_grid', '1マスが1cm²の方眼に、L字形があります。面積は何cm²？', '10cm²', ['12cm²', '14cm²', '8cm²'],
+        'まわりの長方形は4×3＝12cm²。かけている部分は2×1＝2cm²。12−2＝10cm²です。',
+        ['まわりを長方形で囲んでみよう。', 'かけている部分は何cm²かな？'],
+        dict(w=4, h=3, poly=[[0, 0], [2, 0], [2, 1], [4, 1], [4, 3], [0, 3]], box=[0, 0, 4, 3], cuts=[[[2, 0], [4, 0], [4, 1], [2, 1]]]),
+        'まわりを長方形で囲み、かけている部分に色をぬって確かめる。')
+    add(2, 'bridge_grid', '1マスが1cm²の方眼に、直角三角形があります。面積は何cm²？', '6cm²', ['12cm²', '7cm²', '5cm²'],
+        'まわりの長方形は4×3＝12cm²。ななめの線で同じ形に半分に分かれるので、12÷2＝6cm²です。半分だけのマスを1こと数えると、まちがえます。',
+        ['半分だけのマスを1こと数えないでね。', 'まわりを長方形で囲んでみよう。', '長方形の半分になっているかな？'],
+        dict(w=4, h=3, poly=[[0, 0], [0, 3], [4, 3]], box=[0, 0, 4, 3], cuts=[[[0, 0], [4, 0], [4, 3]]]),
+        'まわりを長方形で囲み、もう半分に色をぬって確かめる。')
+    # 長方形の面積：たて×よこ。たし算・周りの長さとのまちがいを選択肢に入れる。
+    for n, (a, b, label, wrongs) in enumerate([(3, 5, 'たて3cm、よこ5cmの長方形', ['8cm²', '16cm²', '30cm²']),
+                                               (4, 6, 'たて4cm、よこ6cmの長方形', ['10cm²', '20cm²', '48cm²']),
+                                               (7, 7, '1辺が7cmの正方形', ['28cm²', '14cm²', '21cm²'])]):
+        add(n, 'bridge_rect', f'{label}があります。面積は何cm²？', f'{a * b}cm²', wrongs,
+            f'1だんに1cm²のマスが{b}こ、それが{a}だん。{a}×{b}＝{a * b}cm²です。周りの長さ（{2 * (a + b)}cm）とはちがいます。',
+            ['1だんに、マスはいくつならぶかな？', 'だんの数は、たての長さと同じだよ。'], dict(a=a, b=b),
+            'ボタンでマスを1だんずつならべ、だんの数を見る。')
+    # 三角形の面積のもと：ななめの辺を高さに使う落とし穴（3・4・5の三角形）。
+    for n, (b, h, off, wrongs) in enumerate([(6, 4, 3, ['24cm²', '15cm²', '30cm²']), (8, 3, 4, ['24cm²', '20cm²', '40cm²']),
+                                             (5, 4, 0, ['20cm²', '9cm²', '5cm²'])]):
+        side = round((off * off + h * h) ** .5) if off else None
+        text = f'底辺{b}cm、高さ{h}cmの三角形があります。' + (f'ななめの辺は{side}cmです。' if side else '底辺と高さは垂直です。')
+        area = F(b * h, 2)
+        add(n, 'bridge_tri_half', text + '面積は何cm²？', number(area) + 'cm²', wrongs,
+            f'同じ三角形を2つ合わせると、底辺{b}cm・高さ{h}cmの平行四辺形。その半分なので、{b}×{h}÷2＝{number(area)}cm²です。' +
+            (f'ななめの辺{side}cmは使いません。' if side else ''),
+            ['同じ三角形をもう1つ合わせてみよう。', '高さは、底辺に垂直な長さだよ。', '平行四辺形の半分だよ。'],
+            dict(b=b, h=h, off=off, side=side), 'ボタンで高さの線を引き、同じ三角形をもう1つ合わせて平行四辺形にする。')
+    # 平行四辺形の面積のもと：ななめの辺を使う落とし穴。
+    for n, (b, h, off, wrongs) in enumerate([(6, 4, 3, ['30cm²', '12cm²', '20cm²']), (7, 3, 4, ['35cm²', '42cm²', '15cm²']),
+                                             (5, 4, 3, ['25cm²', '10cm²', '18cm²'])]):
+        side = round((off * off + h * h) ** .5)
+        add(n, 'bridge_para', f'底辺{b}cm、高さ{h}cmの平行四辺形があります。ななめの辺は{side}cmです。面積は何cm²？', f'{b * h}cm²', wrongs,
+            f'左はしの三角形を右へ移すと、よこ{b}cm・たて{h}cmの長方形。{b}×{h}＝{b * h}cm²です。ななめの辺{side}cmは使いません。',
+            ['左はしの三角形を、右へ移してみよう。', 'できた長方形のたては、高さと同じだよ。'],
+            dict(b=b, h=h, off=off, side=side), 'スライダーで左はしの三角形を右へ移し、長方形にする。')
+    # 体積のもと：見えない積み木を数えない・3つの辺を足すまちがいを選択肢に入れる。
+    for n, (a, b, c, wrongs) in enumerate([(2, 3, 4, ['9cm³', '12cm³', '20cm³']), (3, 3, 2, ['8cm³', '15cm³', '27cm³']),
+                                           (2, 4, 2, ['8cm³', '12cm³', '20cm³'])]):
+        add(n, 'bridge_cubes', f'1辺1cmの積み木を、たて{a}こ・よこ{b}こ・高さ{c}だんに、すき間なく積みました。体積は何cm³？',
+            f'{a * b * c}cm³', wrongs,
+            f'1だんに{a}×{b}＝{a * b}こ。それが{c}だんなので、{a * b}×{c}＝{a * b * c}こで、{a * b * c}cm³です。見えない後ろや下の積み木も数えます。',
+            ['1だんに、積み木はいくつあるかな？', '見えない後ろや下にも積み木があるよ。', '1だんの数×だんの数で数えよう。'],
+            dict(a=a, b=b, c=c), 'スライダーで1だんずつ積み上げ、1だんの数とだんの数を見る。')
+    # 何倍（比のもと）：ちがい（ひき算）とのまちがいを選択肢に入れる。
+    add(0, 'bridge_times', '4cmの棒と12cmの棒があります。長い棒の長さは、短い棒の何倍？', '3倍', ['8倍', '4倍', '2倍'],
+        '12cmの中に4cmは3つ分。12÷4＝3倍です。12−4＝8は「ちがい」で、何倍ではありません。',
+        ['短い棒を、長い棒にならべてみよう。', '何倍は「いくつ分」だよ。'], dict(kind='bar', small=4, big=12),
+        'ボタンで短い棒を長い棒の上に1本ずつならべる。')
+    add(1, 'bridge_times', '高さが同じ2つの長方形があります。よこは、左が2cm、右が6cmです。右の面積は、左の面積の何倍？', '3倍',
+        ['4倍', '2倍', '6倍'],
+        '高さが同じなので、右には左の長方形が3つ分入ります。6÷2＝3倍です。',
+        ['左の長方形を、右にならべてみよう。', '高さが同じなら、よこが何倍かを見ればいいよ。'], dict(kind='rect', small=2, big=6, h=3),
+        'ボタンで左の長方形を右の長方形に1つずつならべる。')
+    add(2, 'bridge_times', '高さが同じ2つの三角形があります。底辺は、左が3cm、右が6cmです。右の面積は、左の面積の何倍？', '2倍',
+        ['3倍', '4倍', '6倍'],
+        '右の三角形を、頂点から底辺のまん中へ引いた線で分けると、左と底辺も高さも同じ三角形が2つ。だから2倍です。',
+        ['右の三角形を、頂点からの線で分けてみよう。', '底辺と高さが同じ三角形は、面積も同じだよ。'],
+        dict(kind='tri', small=3, big=6, h=4), 'ボタンで右の三角形を、頂点からの線で左と同じ三角形に分ける。')
+
+    for q in questions:
+        q['prompt_ruby'] = _ruby_annotate(q['prompt'], _BRIDGE_RUBY_D)
+        q['explanation_ruby'] = _ruby_annotate(q['explanation'], _BRIDGE_RUBY_D)
+        assert not any(_ruby_bare_kanji(t) for t in (q['prompt_ruby'], q['explanation_ruby'], *q['params']['lesson'])), q['id']
+    return questions
+
+
+BANK.extend(bridge_lab_questions())
+BY_ID.update({q['id']: q for q in BANK})
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_split_calculation_catalog(*cm_build_catalog(BANK, 10), BANK)
+CM_QUESTIONS = {e['entry_id']: e['payload'] for e in CM_CATALOG if e['entry_type'] == 'question'}
+CM_CATALOG_HISTORY += CM_CATALOG
+CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
+CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
+
+
+BRIDGE_LAB_JS = r'''
+// 準中級（bridge_lab）：まなぶ（知識の解説）→ 例題。図を動かして「なぜそうなるか」を確かめる。
+// 例題の答えの数字は図に出さない（考え方だけを見せる）。
+const bridgeStore={};
+const BRIDGE_ORDER=['bridge_turn','bridge_straight','bridge_tri_sum','bridge_poly_sum','bridge_congruent','bridge_grid','bridge_rect','bridge_tri_half','bridge_para','bridge_cubes','bridge_times'];
+function brRuby(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])).replace(/\{([^|{}]+)\|([^{}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>')}
+function bridgeState(q){const key=q.id+'|'+index;if(!bridgeStore[key])bridgeStore[key]={step:0,seen:1,n:2,t:0,gather:false,diag:false,sel:null,rot:0,flip:false,box:false,cut:false,rows:0,hline:false,copy:false,move:0,layers:1,place:0,logged:false};return bridgeStore[key]}
+const BR_TEXT={
+ next:'つぎへ ▶',prev:'◀ もどる',
+ turn:'{等分|とうぶん}する',straight:'{線|せん}を{動|うご}かす',gather:'3つの{角|かく}を{集|あつ}める',diag:'1つの{頂点|ちょうてん}から{対角線|たいかくせん}を{引|ひ}く',
+ rot:'{回|まわ}す',flip:'{裏返|うらがえ}す',box:'まわりを{長方形|ちょうほうけい}で{囲|かこ}む',cut:'いらない{部分|ぶぶん}に{色|いろ}をぬる',
+ row:'1だんずつマスをならべる',hline:'{高|たか}さの{線|せん}を{引|ひ}く',copy:'{同|おな}じ{三角形|さんかくけい}をもう1つ{合|あ}わせる',
+ move:'{左|ひだり}はしの{三角形|さんかくけい}を{右|みぎ}へ{移|うつ}す',layers:'{積|つ}み{上|あ}げる',place:'{左|ひだり}を{右|みぎ}にならべる',split:'{右|みぎ}の{三角形|さんかくけい}を{分|わ}ける',
+ reset:'もとにもどす',lesson:'まなぶ',example:'{例題|れいだい}'
+};
+document.addEventListener('click',e=>{
+ if(!e.target.closest||!e.target.closest('#check'))return;
+ const q=typeof current==='function'?current():null;
+ if(!q||q.learning?.interaction!=='bridge_lab'||checked||selection===null)return;
+ const s=bridgeState(q);if(s.logged)return;s.logged=true;
+ try{geometryLearning.emit('learning_activity',{activity_type:'exploration_finished',substep_id:null,result:{interaction:'bridge_lab',lab:q.params.lab,lesson_steps_seen:s.seen,lesson_steps:q.params.lesson.length,understanding_assessed:false},observation_basis:'bridge_lab_record; not evidence_of_understanding'})}catch(err){}
+},true);
+function bridgeLabControls(q){
+ const p=q.params,lab=p.lab,B=k=>`<button type="button" class="br-btn" data-br="${k}">${brRuby(BR_TEXT[k])}</button>`;
+ let tools='';
+ if(lab==='turn')tools=`<div class="br-row">${[2,3,4,6,12].map(n=>`<button type="button" class="br-btn" data-br-n="${n}">${n}${brRuby('{等分|とうぶん}')}</button>`).join('')}</div>`;
+ else if(lab==='straight')tools=`<label class="br-range"><span>${brRuby(BR_TEXT.straight)}</span><input type="range" id="brRange" min="0" max="100" value="0"></label>`;
+ else if(lab==='tri_sum')tools=`<div class="br-row">${B('gather')}${B('reset')}</div>`;
+ else if(lab==='poly_sum')tools=`<div class="br-row">${B('diag')}${B('reset')}</div>`;
+ else if(lab==='congruent')tools=`<div class="br-row">${['A','B','C'].map(k=>`<button type="button" class="br-btn" data-br-sel="${k}">「もと」を${k}に${brRuby('{重|かさ}ねる')}</button>`).join('')}</div><div class="br-row">${B('rot')}${B('flip')}${B('reset')}</div>`;
+ else if(lab==='grid')tools=`<div class="br-row">${B('box')}${B('cut')}${B('reset')}</div>`;
+ else if(lab==='rect')tools=`<div class="br-row">${B('row')}${B('reset')}</div>`;
+ else if(lab==='tri_half')tools=`<div class="br-row">${B('hline')}${B('copy')}${B('reset')}</div>`;
+ else if(lab==='para')tools=`<label class="br-range"><span>${brRuby(BR_TEXT.move)}</span><input type="range" id="brRange" min="0" max="100" value="0"></label>`;
+ else if(lab==='cubes')tools=`<label class="br-range"><span>${brRuby(BR_TEXT.layers)}</span><input type="range" id="brRange" min="1" max="${p.c}" value="1" step="1"></label>`;
+ else if(lab==='times')tools=`<div class="br-row">${B(p.kind==='tri'?'split':'place')}${B('reset')}</div>`;
+ return `<div class="br" id="bridgeLab"><div class="br-lesson"><div class="br-tag">${brRuby(BR_TEXT.lesson)} <span id="brStepNo"></span></div><p id="brLessonText" class="br-text"></p><div class="br-row br-nav"><button type="button" class="br-btn" id="brPrev">${brRuby(BR_TEXT.prev)}</button><button type="button" class="br-btn" id="brNext">${brRuby(BR_TEXT.next)}</button></div></div><svg id="brBoard" class="br-board" viewBox="0 0 360 280" role="img" aria-label="${esc(q.skill)}"></svg>${tools}<p id="brMsg" class="br-msg" role="status"></p></div>`;
+}
+function brArc(cx,cy,r,a0,a1,fill){const p=a=>[cx+r*Math.cos(a*Math.PI/180),cy-r*Math.sin(a*Math.PI/180)];const [x0,y0]=p(a0),[x1,y1]=p(a1),large=Math.abs(a1-a0)>180?1:0,sweep=a1>a0?0:1;return `<path d="M${cx} ${cy}L${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${large} ${sweep} ${x1.toFixed(1)} ${y1.toFixed(1)}Z" fill="${fill}"/>`}
+function brPlain(s){return String(s).replace(/\{([^|{}]+)\|[^{}]+\}/g,'$1')}
+function brPoly(pts,attrs){return `<polygon points="${pts.map(p=>p.map(v=>v.toFixed(1)).join(',')).join(' ')}" ${attrs}/>`}
+function brText(x,y,t,cls='br-label'){return `<text x="${x.toFixed?x.toFixed(1):x}" y="${y.toFixed?y.toFixed(1):y}" class="${cls}" text-anchor="middle">${t}</text>`}
+const BR_COLORS=['#e07a5f','#3d85c6','#81b29a','#f2cc8f','#9b72cf'];
+function bridgeDraw(q){
+ const p=q.params,lab=p.lab,s=bridgeState(q),svg=$('#brBoard');if(!svg)return;let h='';let msg='';
+ if(lab==='turn'){
+  const cx=180,cy=140,r=110,n=s.n;
+  for(let i=0;i<n;i++)h+=brArc(cx,cy,r,90-360*i/n,90-360*(i+1)/n,i===0?'#f6c9b8':(i%2?'#eef4f1':'#f8f6ee'));
+  h+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#2f5d50" stroke-width="2.5"/>`;
+  for(let k=1;k<=12;k++){const a=(90-30*k)*Math.PI/180;h+=brText(cx+(r-14)*Math.cos(a),cy-(r-14)*Math.sin(a)+5,k,'br-small')}
+  h+=`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-r+6}" stroke="#2f5d50" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="#2f5d50"/>`;
+  msg=`${n}${brRuby('{等分|とうぶん}')}：1つ${brRuby('{分|ぶん}')}は 360÷${n}＝${360/n}°`;
+ }else if(lab==='straight'){
+  const cx=180,cy=200,ang=s.t?Math.round(25+130*s.t/100):p.red;
+  h+=brArc(cx,cy,70,0,ang,'#f6c9b8')+brArc(cx,cy,52,ang,180,'#cfe0f5');
+  h+=`<line x1="20" y1="${cy}" x2="340" y2="${cy}" stroke="#2f5d50" stroke-width="3"/>`;
+  const rx=cx+150*Math.cos(ang*Math.PI/180),ry=cy-150*Math.sin(ang*Math.PI/180);
+  h+=`<line x1="${cx}" y1="${cy}" x2="${rx.toFixed(1)}" y2="${ry.toFixed(1)}" stroke="#2f5d50" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="4" fill="#2f5d50"/>`;
+  const m1=ang/2,m2=(ang+180)/2;
+  h+=brText(cx+92*Math.cos(m1*Math.PI/180),cy-92*Math.sin(m1*Math.PI/180),s.t?'赤':p.red+'°','br-label br-red');
+  h+=brText(cx+74*Math.cos(m2*Math.PI/180),cy-74*Math.sin(m2*Math.PI/180),s.t?'青':'?','br-label br-blue');
+  msg=`${brRuby('{赤|あか}')}＋${brRuby('{青|あお}')}＝${brRuby('{一直線|いっちょくせん}')}＝180°`;
+ }else if(lab==='tri_sum'){
+  const [A,B]=p.angles,L=230,ta=Math.tan(A*Math.PI/180),tb=Math.tan(B*Math.PI/180);
+  let px,py;if(A===90){px=0;py=L*tb}else if(B===90){px=L;py=L*ta}else{px=L*tb/(ta+tb);py=px*ta}
+  const sc=Math.min(1,150/py),x0=180-L*sc/2,y0=170,P=[[x0,y0],[x0+L*sc,y0],[x0+px*sc,y0-py*sc]];
+  h+=brPoly(P,'fill="#eef4f1" stroke="#2f5d50" stroke-width="2.5"');
+  const ang=(a,b)=>Math.atan2(-(b[1]-a[1]),b[0]-a[0])*180/Math.PI;
+  const wedge=(v,a1,a2,c)=>{let lo=Math.min(a1,a2),hi=Math.max(a1,a2);if(hi-lo>180){[lo,hi]=[hi,lo+360]}return brArc(v[0],v[1],26,lo,hi,c)};
+  h+=wedge(P[0],ang(P[0],P[1]),ang(P[0],P[2]),BR_COLORS[0])+wedge(P[1],ang(P[1],P[2]),ang(P[1],P[0]),BR_COLORS[1])+wedge(P[2],ang(P[2],P[0]),ang(P[2],P[1]),BR_COLORS[2]);
+  h+=brText(P[0][0]+44,P[0][1]-8,brPlain(p.labels[0]))+brText(P[1][0]-40,P[1][1]-8,p.labels[1])+brText(P[2][0],P[2][1]-10,p.labels[2]);
+  if(s.gather){const cx=180,cy=262,[a,b,c]=p.angles;h+=`<line x1="60" y1="${cy}" x2="300" y2="${cy}" stroke="#2f5d50" stroke-width="2"/>`+brArc(cx,cy,48,180,180-a,BR_COLORS[0])+brArc(cx,cy,48,180-a,b,BR_COLORS[2])+brArc(cx,cy,48,b,0,BR_COLORS[1]);msg=`3つの${brRuby('{角|かく}')}が、ぴったり${brRuby('{一直線|いっちょくせん}')}（180°）にならんだ！`}
+  else msg=`${brRuby('{色|いろ}')}のついた3つの${brRuby('{角|かく}')}を、1か${brRuby('{所|しょ}')}に${brRuby('{集|あつ}')}めてみよう。`;
+ }else if(lab==='poly_sum'){
+  const n=p.sides,cx=180,cy=140,r=110,P=Array.from({length:n},(_,i)=>{const a=(90+360*i/n+(n%2?0:180/n))*Math.PI/180;return [cx+r*Math.cos(a),cy-r*Math.sin(a)]});
+  if(s.diag)for(let i=1;i<n-1;i++)h+=brPoly([P[0],P[i],P[i+1]],`fill="${['#eef4f1','#f8efe0','#e8eff8','#f6e4ea'][(i-1)%4]}" stroke="none"`);
+  h+=brPoly(P,`fill="${s.diag?'none':'#eef4f1'}" stroke="#2f5d50" stroke-width="2.5"`);
+  if(s.diag){for(let i=2;i<n-1;i++)h+=`<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[i][0]}" y2="${P[i][1]}" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="6 4"/>`;msg=`${brRuby('{三角形|さんかくけい}')}が ${n-2}こ できた。${brRuby('{三角形|さんかくけい}')}1つの${brRuby('{角|かく}')}の${brRuby('{和|わ}')}は180°。`}
+  else msg=`${brRuby('{頂点|ちょうてん}')}は${n}こ。1つの${brRuby('{頂点|ちょうてん}')}から${brRuby('{対角線|たいかくせん}')}を${brRuby('{引|ひ}')}いてみよう。`;
+  h+=`<circle cx="${P[0][0]}" cy="${P[0][1]}" r="6" fill="#c0392b"/>`;
+ }else if(lab==='congruent'){
+  const U=17,base=p.base,cen=pts=>[pts.reduce((t,v)=>t+v[0],0)/pts.length,pts.reduce((t,v)=>t+v[1],0)/pts.length];
+  const tf=(pts,kind)=>{let out=pts.map(v=>[...v]);if(kind==='big')out=out.map(([x,y])=>[x*1.3,y*1.3]);if(kind==='other')out=out.map(([x,y],i)=>i===out.length-1?[x+1.2,y+.6]:[x,y]);if(kind==='flip'||kind==='rot180flip')out=out.map(([x,y])=>[-x,y]);if(kind==='rot90')out=out.map(([x,y])=>[-y,x]);if(kind==='rot180flip')out=out.map(([x,y])=>[-x,-y]);return out};
+  const place=(pts,c)=>{const m=cen(pts);return pts.map(([x,y])=>[c[0]+(x-m[0])*U,c[1]-(y-m[1])*U])};
+  const slots={A:[65,205],B:[180,205],C:[295,205]};
+  h+=brText(180,22,'もと','br-label')+brPoly(place(base,[180,75]),'fill="#cfe0f5" stroke="#2f5d50" stroke-width="2.5"');
+  for(const k of ['A','B','C']){h+=brPoly(place(tf(base,p.kinds[k]),slots[k]),`fill="#eef4f1" stroke="#2f5d50" stroke-width="2"`)+brText(slots[k][0],272,k,'br-label')}
+  if(s.sel){let o=base.map(v=>[...v]);if(s.flip)o=o.map(([x,y])=>[-x,y]);for(let i=0;i<s.rot;i++)o=o.map(([x,y])=>[-y,x]);h+=brPoly(place(o,slots[s.sel]),'fill="rgba(61,133,198,.35)" stroke="#3d85c6" stroke-width="2" stroke-dasharray="5 3"');msg=`「もと」を${s.sel}に${brRuby('{重|かさ}')}ねたよ。${brRuby('{回|まわ}')}す・${brRuby('{裏返|うらがえ}')}すで、ぴったり${brRuby('{重|かさ}')}なるか${brRuby('{見|み}')}てみよう。`}
+  else msg=`「もと」を、A・B・Cのどれかに${brRuby('{重|かさ}')}ねてみよう。`;
+ }else if(lab==='grid'){
+  const U=Math.min(56,300/p.w,180/p.h),ox=180-p.w*U/2,oy=20,X=x=>ox+x*U,Y=y=>oy+y*U;
+  for(let i=0;i<=p.w;i++)h+=`<line x1="${X(i)}" y1="${Y(0)}" x2="${X(i)}" y2="${Y(p.h)}" stroke="#d6e2dc"/>`;
+  for(let j=0;j<=p.h;j++)h+=`<line x1="${X(0)}" y1="${Y(j)}" x2="${X(p.w)}" y2="${Y(j)}" stroke="#d6e2dc"/>`;
+  if(s.cut)for(const c of p.cuts)h+=brPoly(c.map(([x,y])=>[X(x),Y(y)]),'fill="rgba(224,122,95,.35)" stroke="#e07a5f" stroke-width="1.5"');
+  h+=brPoly(p.poly.map(([x,y])=>[X(x),Y(y)]),'fill="rgba(61,133,198,.25)" stroke="#2f5d50" stroke-width="3"');
+  if(s.box){const [a,b,c,d]=p.box;h+=`<rect x="${X(a)}" y="${Y(b)}" width="${(c-a)*U}" height="${(d-b)*U}" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="7 4"/>`}
+  h+=`<rect x="${X(0)}" y="${Y(p.h)+14}" width="${U}" height="${U}" fill="#f8efe0" stroke="#d6a55a"/>`+brText(X(1)+50,Y(p.h)+14+U/2+5,`1マス＝1cm²`,'br-small');
+  msg=s.cut?`${brRuby('{色|いろ}')}をぬった${brRuby('{部分|ぶぶん}')}は、いらない${brRuby('{部分|ぶぶん}')}。${brRuby('{囲|かこ}')}んだ${brRuby('{長方形|ちょうほうけい}')}から${brRuby('{引|ひ}')}こう。`:s.box?`まわりを${brRuby('{長方形|ちょうほうけい}')}で${brRuby('{囲|かこ}')}んだよ。`:`ななめの${brRuby('{辺|へん}')}は1cmではないよ。`;
+ }else if(lab==='rect'){
+  const U=Math.min(36,300/p.b,190/p.a),ox=180-p.b*U/2,oy=30;
+  for(let j=0;j<s.rows;j++)for(let i=0;i<p.b;i++)h+=`<rect x="${ox+i*U+1.5}" y="${oy+(p.a-1-j)*U+1.5}" width="${U-3}" height="${U-3}" rx="3" fill="${j%2?'#cfe0f5':'#f8efe0'}" stroke="#9db8ad"/>`;
+  h+=`<rect x="${ox}" y="${oy}" width="${p.b*U}" height="${p.a*U}" fill="none" stroke="#2f5d50" stroke-width="3"/>`;
+  h+=brText(180,oy+p.a*U+24,`よこ ${p.b}cm`)+`<text x="${ox-10}" y="${oy+p.a*U/2+5}" class="br-label" text-anchor="end">たて ${p.a}cm</text>`;
+  msg=s.rows?`1だんに ${p.b}こ。いま ${s.rows}だん（${brRuby('{全部|ぜんぶ}')}で ${p.a}だん）。`:`1cm²のマスを、1だんずつならべてみよう。`;
+ }else if(lab==='tri_half'){
+  const sc=Math.min(26,250/(p.b+(s.copy?p.off:0)+.01),150/p.h),total=(s.copy?p.b+p.off:p.b)*sc,ox=180-total/2,oy=200;
+  const A=[ox,oy],B=[ox+p.b*sc,oy],C=[ox+p.off*sc,oy-p.h*sc];
+  if(s.copy){const D=[C[0]+p.b*sc,C[1]];h+=brPoly([B,D,C],'fill="rgba(224,122,95,.25)" stroke="#e07a5f" stroke-width="2" stroke-dasharray="6 4"');msg=`${brRuby('{同|おな}')}じ${brRuby('{三角形|さんかくけい}')}2つで${brRuby('{平行四辺形|へいこうしへんけい}')}。${brRuby('{三角形|さんかくけい}')}はその${brRuby('{半分|はんぶん}')}。`}
+  h+=brPoly([A,B,C],'fill="#cfe0f5" stroke="#2f5d50" stroke-width="2.5"');
+  if(s.hline||!p.side){h+=`<line x1="${C[0]}" y1="${C[1]}" x2="${C[0]}" y2="${oy}" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="6 4"/><rect x="${C[0]}" y="${oy-12}" width="12" height="12" fill="none" stroke="#c0392b"/>`;h+=`<text x="${C[0]+8}" y="${(C[1]+oy)/2}" class="br-label br-red">高さ ${p.h}cm</text>`;if(!s.copy)msg=`${brRuby('{高|たか}')}さは、${brRuby('{底辺|ていへん}')}に${brRuby('{垂直|すいちょく}')}な${brRuby('{長|なが}')}さ。`}
+  h+=brText((A[0]+B[0])/2,oy+24,`底辺 ${p.b}cm`);
+  if(p.side)h+=`<text x="${(A[0]+C[0])/2-8}" y="${(A[1]+C[1])/2}" class="br-label" text-anchor="end">${p.side}cm</text>`;
+  if(!msg)msg=`ななめの${brRuby('{辺|へん}')}は、${brRuby('{高|たか}')}さではないよ。`;
+ }else if(lab==='para'){
+  const sc=Math.min(28,270/(p.b+p.off),160/p.h),ox=180-(p.b+p.off)*sc/2,oy=210,t=s.move/100;
+  const A=[ox,oy],B=[ox+p.b*sc,oy],C=[ox+(p.b+p.off)*sc,oy-p.h*sc],D=[ox+p.off*sc,oy-p.h*sc],F=[D[0],oy];
+  h+=brPoly([F,B,C,D],'fill="#cfe0f5" stroke="#2f5d50" stroke-width="2.5"');
+  const dx=t*p.b*sc;h+=brPoly([[A[0]+dx,A[1]],[F[0]+dx,F[1]],[D[0]+dx,D[1]]],'fill="#f6c9b8" stroke="#e07a5f" stroke-width="2.5"');
+  h+=`<line x1="${D[0]}" y1="${D[1]}" x2="${F[0]}" y2="${F[1]}" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 4"/>`;
+  h+=brText((A[0]+B[0])/2,oy+24,`底辺 ${p.b}cm`)+`<text x="${D[0]+6}" y="${(D[1]+oy)/2}" class="br-label br-red">高さ ${p.h}cm</text>`;
+  if(t<.02)h+=`<text x="${(A[0]+D[0])/2-6}" y="${(A[1]+D[1])/2}" class="br-label" text-anchor="end">${p.side}cm</text>`;
+  msg=t>.98?`${brRuby('{長方形|ちょうほうけい}')}になった！ ${brRuby('{広|ひろ}')}さは${brRuby('{変|か}')}わらないよ。`:`${brRuby('{左|ひだり}')}はしの${brRuby('{三角形|さんかくけい}')}を、${brRuby('{右|みぎ}')}へ${brRuby('{移|うつ}')}してみよう。`;
+ }else if(lab==='cubes'){
+  const U=Math.min(28,190/(p.b+p.a*.6)),ox=130-(p.b*U)/2,oy=240,dx=U*.55,dy=U*.4;
+  const cube=(x,y,z)=>{const X=ox+x*U+y*dx,Y=oy-z*U-y*dy;return `<polygon points="${X},${Y} ${X+U},${Y} ${X+U},${Y-U} ${X},${Y-U}" fill="#cfe0f5" stroke="#2f5d50"/><polygon points="${X},${Y-U} ${X+U},${Y-U} ${X+U+dx},${Y-U-dy} ${X+dx},${Y-U-dy}" fill="#eef4f1" stroke="#2f5d50"/><polygon points="${X+U},${Y} ${X+U+dx},${Y-dy} ${X+U+dx},${Y-U-dy} ${X+U},${Y-U}" fill="#a9c6e8" stroke="#2f5d50"/>`};
+  for(let z=0;z<s.layers;z++)for(let y=p.a-1;y>=0;y--)for(let x=0;x<p.b;x++)h+=cube(x,y,z);
+  const gx=270,gy=70,G=Math.min(18,70/p.b);h+=brText(gx+p.b*G/2,gy-12,'上から見た1だん','br-small');
+  for(let y=0;y<p.a;y++)for(let x=0;x<p.b;x++)h+=`<rect x="${gx+x*G}" y="${gy+y*G}" width="${G}" height="${G}" fill="#f8efe0" stroke="#d6a55a"/>`;
+  msg=`いま ${s.layers}だん（${brRuby('{全部|ぜんぶ}')}で ${p.c}だん）。${brRuby('{見|み}')}えない${brRuby('{後|うし}')}ろや${brRuby('{下|した}')}にも${brRuby('{積|つ}')}み${brRuby('{木|き}')}があるよ。`;
+ }else if(lab==='times'){
+  const k=p.big/p.small;
+  if(p.kind==='bar'){const U=Math.min(24,300/p.big),ox=180-p.big*U/2;
+   h+=`<rect x="${ox}" y="70" width="${p.small*U}" height="22" rx="4" fill="#f6c9b8" stroke="#e07a5f"/>`+`<text x="${ox}" y="60" class="br-small">${p.small}cm</text>`;
+   h+=`<rect x="${ox}" y="170" width="${p.big*U}" height="22" rx="4" fill="#cfe0f5" stroke="#3d85c6"/>`+`<text x="${ox}" y="160" class="br-small">${p.big}cm</text>`;
+   for(let i=0;i<s.place;i++)h+=`<rect x="${ox+i*p.small*U+1}" y="200" width="${p.small*U-2}" height="22" rx="4" fill="#f6c9b8" stroke="#e07a5f"/>`;
+  }else if(p.kind==='rect'){const U=Math.min(28,130/p.big),y0=60,H=p.h*U;
+   h+=`<rect x="30" y="${y0}" width="${p.small*U}" height="${H}" fill="#f6c9b8" stroke="#e07a5f" stroke-width="2"/>`+brText(30+p.small*U/2,y0+H+22,`${p.small}cm`,'br-small');
+   const rx=170;for(let i=0;i<s.place;i++)h+=`<rect x="${rx+i*p.small*U}" y="${y0}" width="${p.small*U}" height="${H}" fill="#f6c9b8" stroke="#e07a5f" stroke-width="1.5"/>`;
+   h+=`<rect x="${rx}" y="${y0}" width="${p.big*U}" height="${H}" fill="none" stroke="#3d85c6" stroke-width="2.5"/>`+brText(rx+p.big*U/2,y0+H+22,`${p.big}cm`,'br-small');
+   h+=`<line x1="20" y1="${y0}" x2="${rx+p.big*U+10}" y2="${y0}" stroke="#9db8ad" stroke-dasharray="4 4"/>`;
+  }else{const U=Math.min(26,150/p.big),y0=210,H=p.h*U,lx=30,rx=170;
+   h+=brPoly([[lx,y0],[lx+p.small*U,y0],[lx+p.small*U*.4,y0-H]],'fill="#f6c9b8" stroke="#e07a5f" stroke-width="2"')+brText(lx+p.small*U/2,y0+22,`${p.small}cm`,'br-small');
+   const apex=[rx+p.big*U*.3,y0-H];h+=brPoly([[rx,y0],[rx+p.big*U,y0],apex],'fill="#eef4f1" stroke="#3d85c6" stroke-width="2.5"');
+   if(s.place){for(let i=0;i<k;i++)h+=brPoly([[rx+i*p.small*U,y0],[rx+(i+1)*p.small*U,y0],apex],`fill="${i%2?'rgba(129,178,154,.45)':'rgba(224,122,95,.35)'}" stroke="#e07a5f" stroke-width="1.5"`)}
+   h+=brText(rx+p.big*U/2,y0+22,`${p.big}cm`,'br-small')+`<line x1="20" y1="${y0-H}" x2="340" y2="${y0-H}" stroke="#9db8ad" stroke-dasharray="4 4"/>`;
+  }
+  msg=p.kind==='tri'?(s.place?`${brRuby('{左|ひだり}')}と${brRuby('{底辺|ていへん}')}も${brRuby('{高|たか}')}さも${brRuby('{同|おな}')}じ${brRuby('{三角形|さんかくけい}')}に${brRuby('{分|わ}')}けたよ。`:`${brRuby('{高|たか}')}さは${brRuby('{同|おな}')}じ（${brRuby('{点線|てんせん}')}）。`):`${brRuby('{左|ひだり}')}を、${brRuby('{右|みぎ}')}にならべてみよう。`;
+ }
+ svg.innerHTML=h;const m=$('#brMsg');if(m)m.innerHTML=msg;
+}
+function bridgeLesson(q){const s=bridgeState(q),L=q.params.lesson,t=$('#brLessonText');if(!t)return;t.innerHTML=brRuby(L[s.step]);$('#brStepNo').textContent=(s.step+1)+' / '+L.length;$('#brPrev').disabled=s.step===0;$('#brNext').disabled=s.step>=L.length-1;resize()}
+function setupBridgeLab(q){
+ const p=q.params,s=bridgeState(q),redraw=()=>{bridgeDraw(q);resize()};
+ $('#brPrev').onclick=()=>{s.step=Math.max(0,s.step-1);bridgeLesson(q)};
+ $('#brNext').onclick=()=>{s.step=Math.min(p.lesson.length-1,s.step+1);s.seen=Math.max(s.seen,s.step+1);bridgeLesson(q)};
+ document.querySelectorAll('[data-br-n]').forEach(b=>b.onclick=()=>{s.n=Number(b.dataset.brN);redraw()});
+ document.querySelectorAll('[data-br-sel]').forEach(b=>b.onclick=()=>{s.sel=b.dataset.brSel;redraw()});
+ const range=$('#brRange');if(range)range.oninput=()=>{const v=Number(range.value);if(p.lab==='straight')s.t=v;if(p.lab==='para')s.move=v;if(p.lab==='cubes')s.layers=v;redraw()};
+ document.querySelectorAll('[data-br]').forEach(b=>b.onclick=()=>{const k=b.dataset.br;
+  if(k==='reset'){Object.assign(s,{gather:false,diag:false,sel:null,rot:0,flip:false,box:false,cut:false,rows:0,hline:false,copy:false,place:0})}
+  else if(k==='gather')s.gather=true;else if(k==='diag')s.diag=true;else if(k==='rot')s.rot=(s.rot+1)%4;else if(k==='flip')s.flip=!s.flip;
+  else if(k==='box')s.box=!s.box;else if(k==='cut')s.cut=!s.cut;else if(k==='row')s.rows=Math.min(p.a,s.rows+1);
+  else if(k==='hline')s.hline=!s.hline;else if(k==='copy')s.copy=!s.copy;
+  else if(k==='place')s.place=Math.min(p.big/p.small,s.place+1);else if(k==='split')s.place=1;
+  if(k!=='reset'&&p.lab==='congruent'&&!s.sel&&(k==='rot'||k==='flip'))s.sel='A';
+  redraw()});
+ if(range){if(p.lab==='straight')range.value=s.t;if(p.lab==='para')range.value=s.move;if(p.lab==='cubes')range.value=s.layers}
+ bridgeLesson(q);redraw();
+}
+'''
+BRIDGE_LAB_CSS = '.br{display:grid;gap:10px;margin:8px 0 4px}.br rt{font-size:.55em}.br-lesson{background:#fff8ea;border:1px solid #f0dcb4;border-radius:14px;padding:10px 14px}.br-tag{font-size:13px;font-weight:700;color:#a5702a}.br-text{margin:6px 0;line-height:2.1;font-size:17px}.br-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.br-nav{justify-content:space-between}.br-btn{min-height:44px;padding:6px 12px;border-radius:12px;border:1px solid #c9d8d1;background:#fff;font:inherit;line-height:1.9}.br-btn:disabled{opacity:.4}.br-board{width:100%;max-width:480px;margin:0 auto;display:block;background:#fbfdfc;border-radius:14px;border:1px solid #e1ebe6}.br-label{font-size:15px;font-weight:700;fill:#2f3d4a}.br-small{font-size:12px;fill:#4a5a66}.br-red{fill:#b03a2e}.br-blue{fill:#2e5f9a}.br-range{display:grid;gap:4px;line-height:2}.br-range input{width:100%}.br-msg{margin:0;min-height:1.5em;line-height:2;color:#1d6b55;text-align:center}'
+
+
+def _bridge_lab_frontend(frontend):
+    """準中級（bridge_lab）：まなぶ（知識の解説）と例題の操作パネルを、既存の問題画面に差し込む。中級の鍵・おうぎ形の上級移動に合わせた表示も直す。"""
+    patches = [
+        ('</head>', '<style>' + BRIDGE_LAB_CSS + '</style></head>'),
+        ('// Spatial puzzles use the same answer', BRIDGE_LAB_JS + '\n// Spatial puzzles use the same answer'),
+        ("function playControls(q){if(q.learning?.interaction==='trial_lab')return trialLabControls(q);",
+         "function playControls(q){if(q.learning?.interaction==='bridge_lab')return bridgeLabControls(q);if(q.learning?.interaction==='trial_lab')return trialLabControls(q);"),
+        ("if(q.learning?.interaction==='trial_lab')setupTrialLab(q);",
+         "if(q.learning?.interaction==='trial_lab')setupTrialLab(q);if(q.learning?.interaction==='bridge_lab')setupBridgeLab(q);"),
+        ("q.visual==='word_story'||q.visual==='trial_lab'?'hidden':''", "q.visual==='word_story'||q.visual==='trial_lab'||q.visual==='bridge_lab'?'hidden':''"),
+        ("if(!svg||q.visual==='word_story'||q.visual==='trial_lab')return;", "if(!svg||q.visual==='word_story'||q.visual==='trial_lab'||q.visual==='bridge_lab')return;"),
+        ("return ['trial_lab','word_story','spatial_puzzle',", "return ['bridge_lab','trial_lab','word_story','spatial_puzzle',"),
+        ("'beginner_lab','spatial_puzzle','word_story','trial_lab'].includes(learningInteraction(current()))",
+         "'beginner_lab','spatial_puzzle','word_story','trial_lab','bridge_lab'].includes(learningInteraction(current()))"),
+        # 解説（答えのあと）も、常用漢字にふりがなを付けて表示する。読み上げは従来どおり q.explanation。
+        ("<span>${esc(q.explanation)}</span>",
+         "<span>${q.explanation_ruby?esc(q.explanation_ruby).replace(/\\{([^|{}]+)\\|([^{}]+)\\}/g,'<ruby>$1<rt>$2</rt></ruby>'):esc(q.explanation)}</span>"),
+        # 準中級は、教科書の順（角の大きさ→角の和→合同→面積→体積→何倍）に並べて出す。
+        ("if(queue.length>=SESSION_QUESTIONS)break}}index=0;round=[];newQuestion()}",
+         "if(queue.length>=SESSION_QUESTIONS)break}}if(k==='preintermediate'){const order=BRIDGE_ORDER;queue.sort((a,b)=>order.indexOf(a.family)-order.indexOf(b.family))}index=0;round=[];newQuestion()}"),
+        ('上級・特級・名人は、ひとつ下の級のチャレンジ直近10回の平均が90%をこえると選べます。',
+         '中級・上級・特級・名人は、ひとつ下の級のチャレンジ直近10回の平均が90%をこえると選べます。'),
+    ]
+    for before, after in patches:
+        assert frontend.count(before) == 1, before
+        frontend = frontend.replace(before, after, 1)
+    # おうぎ形（円周率）は上級へ移したが、図と操作は中級のときのものを使う。
+    assert frontend.count("q.level==='intermediate'") == 4
+    frontend = frontend.replace("q.level==='intermediate'", "(q.level==='intermediate'||q.family==='sector')")
+    return frontend
 
 
 CM_PREVIEW_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
