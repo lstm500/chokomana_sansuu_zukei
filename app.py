@@ -2153,8 +2153,13 @@ def _priority_select_frontend(frontend):
         frontend = frontend.replace(before, after, 1)
     return frontend
 
-@st.cache_resource
 def get_component(packed_html):
+    # 埋め込みHTMLが同じでも、後から組み込む描画処理や教材は更新される。
+    return _geometry_component(packed_html, _CM_CATALOG_STAMP, CM_CONTENT_VERSION)
+
+
+@st.cache_resource(max_entries=4)
+def _geometry_component(packed_html, source_stamp, content_version):
     frontend = __import__('zlib').decompress(__import__('base64').b64decode(packed_html)).decode()
     marker = '// Spatial puzzles use the same answer, retry, hint and history flow as other questions.'
     frontend = frontend.replace(marker, PAPER_FOLD_JS + '\n' + FIGURE_COMPARISON_JS + '\n' + marker, 1)
@@ -2215,6 +2220,8 @@ function cmPromptGateLocked(){return view==='question'&&cmPromptGate.id!==null&&
 function cmPromptGateApply(){
  if(!settings.voice&&cmPromptGate.id!==null)cmPromptGate.heard=true;
  const locked=cmPromptGateLocked(),app=document.getElementById('app');
+ const listen=document.getElementById('brListen');
+ if(listen)listen.disabled=locked||!settings.voice||!settings.volume||!('speechSynthesis' in window);
  if(app)app.classList.toggle('cm-prompt-locked',locked);
  document.querySelectorAll('[data-choice]').forEach(b=>b.setAttribute('aria-disabled',String(locked)));
  const note=document.getElementById('cmPromptNote');if(note)note.hidden=!locked;
@@ -2223,7 +2230,16 @@ function cmSpeakPrompt(){
  const q=current(),id=q.id+'|'+index;
  if(cmPromptGate.id!==id)cmPromptGate={id,heard:false};
  cmPromptGateApply();
- speak(q.prompt,()=>{if(cmPromptGate.id===id){cmPromptGate.heard=true;cmPromptGateApply()}});
+ const gate=cmPromptGate;
+ const lesson=q.visual==='bridge_lab'&&q.params.lesson?.length;
+ const step=lesson?bridgeState(q).step:null;
+ const unlock=()=>{
+  if(cmPromptGate!==gate||view!=='question'||current()?.id!==q.id)return;
+  gate.heard=true;cmPromptGateApply();
+ };
+ if(!lesson){speak(q.prompt,unlock);return}
+ // 問題と表示中の説明を一つの発話にする。説明の前に cancel を挟まない。
+ speak(q.prompt,unlock,{text:bridgeReading(q),step,q});
 }
 document.addEventListener('click',e=>{
  if(!e.target.closest||!e.target.closest('[data-choice]')||!cmPromptGateLocked())return;
@@ -2238,7 +2254,7 @@ document.addEventListener('click',e=>{
          '#cmPromptNote.cm-flash{animation:cmFlash .6s}@keyframes cmFlash{0%,100%{transform:none}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}</style></head>'),
         ('let speechGeneration=0,speechTimer=null;', prompt_gate_js + 'let speechGeneration=0,speechTimer=null;'),
         # speak(text, done): done は最後の文まで読み終えたとき（読み上げできないときはすぐ）に呼ぶ。
-        ('function speak(text){', 'function speak(text,done){'),
+        ('function speak(text){', 'function speak(text,done,lesson=null){'),
         ("stopVoice();if(!settings.voice||!('speechSynthesis' in window)||settings.volume===0)return;",
          "stopVoice();if(!settings.voice||!('speechSynthesis' in window)||settings.volume===0){if(done)done();return}"),
         ('if(generation!==speechGeneration||!settings.voice||i>=parts.length)return;',
@@ -2249,7 +2265,41 @@ document.addEventListener('click',e=>{
         ("u.onerror=()=>{if(generation===speechGeneration)geometryLearning.audioEnd()};",
          "u.onerror=()=>{if(generation===speechGeneration){geometryLearning.audioEnd();clearTimeout(silentTimer);if(done)done()}};"),
         ('const parts=spoken.match(',
-         "let voiced=false;const silentTimer=done?setTimeout(()=>{if(generation===speechGeneration&&!voiced)done()},4000):null;const parts=spoken.match("),
+         """let voiced=false;const silentTimer=done?setTimeout(()=>{if(generation===speechGeneration&&!voiced){
+  if(lesson)bridgeSpeechIssue('「{説明|せつめい}を{聞|き}く」をおしてみよう。');
+  done()
+ }},4000):null;
+ if(lesson){
+  const prompt=spoken+(/[。！？!?]$/.test(spoken)?'':'。');
+  bridgeSpeechIssue('');
+  const message=(lesson.only?'':prompt+'まなぶ。')+geometrySpeechText(lesson.text,lesson.q);
+  const u=new SpeechSynthesisUtterance(message);
+  u.lang='ja-JP';u.rate=.92;u.pitch=1;u.volume=settings.volume;
+  const voice=geometryJapaneseVoice();if(voice)u.voice=voice;
+  let finished=false,passed=false;
+  const active=()=>!finished&&generation===speechGeneration&&view==='question'&&current()?.id===lesson.q.id;
+  const openAnswers=()=>{if(!passed){passed=true;done()}};
+  const changed=()=>lesson.step!==bridgeState(lesson.q).step;
+  const complete=ok=>{
+   clearTimeout(silentTimer);
+   if(!active())return;
+   finished=true;clearTimeout(speechTimer);geometryLearning.audioEnd();openAnswers();
+   if(!ok)bridgeSpeechIssue(lesson.only?'おとがでません。{端末|たんまつ}の{日本語|にほんご}の{音声|おんせい}をたしかめてね。':'おとがでません。「{説明|せつめい}を{聞|き}く」をおしてね。');
+   if(ok&&changed()&&!checked)readBridgeLesson(lesson.q);
+  };
+  u.onstart=()=>{if(active()){voiced=true;clearTimeout(silentTimer);bridgeSpeechIssue('');geometryLearning.audioStart()}};
+  u.onboundary=e=>{
+   if(!active()||passed||e.charIndex<prompt.length)return;
+   openAnswers();
+   if(changed()&&!checked)readBridgeLesson(lesson.q);
+  };
+  u.onend=()=>complete(true);u.onerror=()=>complete(false);
+  // 境界通知がない端末では終了時に解除。終了通知も失われた場合に備える。
+  speechTimer=setTimeout(()=>{if(active())openAnswers()},Math.max(30000,message.length*400));
+  try{speechSynthesis.speak(u)}catch(error){complete(false)}
+  return;
+ }
+ const parts=spoken.match("""),
         ('<h3 class="answer-title">答えをえらぼう</h3>',
          '<h3 class="answer-title">答えをえらぼう</h3><p id="cmPromptNote" role="status" hidden>🔊 もんだいを さいごまで きいたら えらべるよ</p>'),
         ('setupStaticPlay();syncLearningControls()}', 'setupStaticPlay();syncLearningControls();cmPromptGateApply()}'),
@@ -2279,7 +2329,8 @@ document.addEventListener('click',e=>{
     frontend = _priority_select_frontend(frontend)
     frontend = _calc_plan_frontend(frontend)
     frontend = _bridge_lab_frontend(frontend)
-    digest=hashlib.sha256(frontend.encode()).hexdigest()[:16]
+    # 問題と表示側の版をそろえ、古い iframe やブラウザキャッシュと区別する。
+    digest=hashlib.sha256((content_version+'\n'+frontend).encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
     (path/'index.html').write_text(frontend,encoding='utf-8')
@@ -3911,7 +3962,7 @@ def _calc_plan_frontend(frontend):
          "progression_group_id:String(context.menu_id).startsWith('geometry.calc.')?'geometry.calculation':'geometry.course',mode:"),
         # 今日やることから計算チャレンジの課題を開いたときは、計算チャレンジのその級で始める。
         ("if(parts.length!==3||parts[0]!=='geometry'||parts[1]!=='level'||!Object.prototype.hasOwnProperty.call(LEVELS,parts[2])){",
-         "if(parts.length!==3||parts[0]!=='geometry'||!(parts[1]==='level'||(parts[1]==='calc'&&['foundation','beginner'].includes(parts[2])))||!Object.prototype.hasOwnProperty.call(LEVELS,parts[2])){"),
+         "if(parts.length!==3||parts[0]!=='geometry'||!(parts[1]==='level'||(parts[1]==='calc'&&['foundation','beginner','preintermediate'].includes(parts[2])))||!Object.prototype.hasOwnProperty.call(LEVELS,parts[2])){"),
         ("mode=a.mode==='learn'?'learn':'challenge';calculationChallenge=false;start(parts[2]);",
          "calculationChallenge=parts[1]==='calc';mode=!calculationChallenge&&a.mode==='learn'?'learn':'challenge';start(parts[2]);"),
     ]
@@ -4631,7 +4682,15 @@ BRIDGE_RUBY = """\
 {級|きゅう}
 {入|はい}り
 """
-_BRIDGE_RUBY_D = {**_ruby_load(BRIDGE_RUBY), **_RUBY_D}
+_BRIDGE_RUBY_D = {**_ruby_load(BRIDGE_RUBY), **_RUBY_D, **_ruby_load('''{数字|すうじ}
+{等分|とうぶん}
+{内側|うちがわ}
+{七角形|ななかくけい}
+{八角形|はっかくけい}
+{印|しるし}
+{折|お}る
+{二等辺三角形|にとうへんさんかくけい}
+''')}
 
 BRIDGE_LAB_PLANS = {
     # family: (分類, 単元名, 見方・発見, 保つ条件)
@@ -4685,7 +4744,7 @@ BRIDGE_LESSONS = {
 }
 
 
-def bridge_lab_questions():
+def bridge_lab_questions(calculation=False):
     SUPPORTED_INTERACTIONS.add('bridge_lab')
     for family, (category, _skill, discovery, preserve) in BRIDGE_LAB_PLANS.items():
         LEARNING_PLANS[family] = (category, 'bridge_lab', discovery, preserve)
@@ -4822,10 +4881,93 @@ def bridge_lab_questions():
         ['右の三角形を、頂点からの線で分けてみよう。', '底辺と高さが同じ三角形は、面積も同じだよ。'],
         dict(kind='tri', small=3, big=6, h=4), 'ボタンで右の三角形を、頂点からの線で左と同じ三角形に分ける。')
 
+    if calculation:
+        # 計算用には独立した問題IDを使い、通常チャレンジの履歴を保持する。
+        def calc(kind, n, prompt, value, unit, traps, why, params, hints=None, lesson=None):
+            family = 'bridge_' + kind
+            model = next(x for x in questions if x['family'] == family)
+            options = list(dict.fromkeys(x for x in [*traps, value+1, value-1, value+2, value+3]
+                                         if x > 0 and x != value))[:3]
+            add('calc_' + str(n), family, prompt, f'{value}{unit}', [f'{v}{unit}' for v in options],
+                why, hints or model['hints'], params, {
+                    'congruent':'？の辺の両はしの印を見て、左で重なる辺をさがす。',
+                    'times':'高さが同じ形を、左と同じ面積に分ける。'
+                }.get(kind,model['control']))
+            q = questions[-1]
+            q['is_calculation'] = True
+            if kind=='grid':
+                lesson=['1辺が1cmの正方形は1cm²です。','青いマスを1だんずつ数えてみよう。','長方形で囲んで、右上の白い部分を引いても同じ面積です。']
+            if kind=='times':
+                lesson=BRIDGE_LESSONS[family][:2]+['右の形を、左と同じ面積に分けてみよう。']
+            if lesson:
+                q['params']['lesson'] = [_ruby_annotate(t, _BRIDGE_RUBY_D) for t in lesson]
+    
+        for n, minute in enumerate(range(5,60,5)):
+            d = minute*6
+            calc('turn', n, f'時計の長い針が12から{minute}分進みます。何度回る？', d,'°',
+                 [360-d,minute, d+30, d-30], f'60分で360°なので、1分で360÷60＝6°。{minute}分では6×{minute}＝{d}°です。',
+                 dict(minute=minute), ['時計の数字と数字の間は5分だよ。','1周を12等分して、何こ分か数えよう。'],
+                 ['角の大きさを「度（°）」であらわします。1周は360°です。',
+                  '半周は一直線。半周の半分は直角です。','時計の数字の間は5分。1周を12等分した角が、いくつ分あるかな？'])
+        for n,a in enumerate([30,40,45,55,60,65,80,100,110,115,125,135,145,150]):
+            calc('straight',n,f'一直線を赤と青の角に分けました。赤が{a}°のとき、青は何度？',180-a,'°',
+                 [a, 180-a+10, abs(90-a),180-a-10],f'赤と青で半周です。青は180−{a}＝{180-a}°です。',dict(red=a))
+        for n,(a,b) in enumerate([(90,20),(90,30),(90,40),(90,45),(90,60),(40,40),(50,50),(65,65),(70,70),(30,45),(35,65),(45,75),(55,80),(60,70),(40,85),(75,55)]):
+            c=180-a-b
+            calc('tri_sum',n,f'三角形の2つの角は{a}°と{b}°です。残りの角は何度？',c,'°',
+                 [a+b,180-a,180-b,c+10],f'わかっている角は{a}＋{b}＝{a+b}°。3つで一直線になるので、180−{a+b}＝{c}°です。',
+                 dict(angles=[a,b,c],labels=[f'{a}°',f'{b}°','?']))
+        for n,top in enumerate([40,50,60,70,80,90,100,110,120,140]):
+            base=(180-top)//2
+            calc('tri_sum',n+16,f'二等辺三角形の上の角は{top}°です。下の同じ大きさの角は1つ何度？',base,'°',
+                 [180-top,top,base+10,base-10],f'下の角を合わせると180−{top}＝{180-top}°。2つは同じ大きさなので、1つ分は{180-top}÷2＝{base}°です。',
+                 dict(angles=[base,base,top],labels=['？','？',f'{top}°'],equal=True),
+                 ['上の角を引くと、下の角2つ分になるよ。','下の2つの角は同じ大きさだよ。'],
+                 ['二等辺三角形は、2つの辺の長さが同じ三角形です。','同じ長さの辺を重ねて折ると、下の2つの角が重なります。','3つの角の和から上の角を引いて、残りを同じ大きさに2つに分けよう。'])
+        for n,name in enumerate(['四角形','五角形','六角形','七角形','八角形']):
+            t=n+2
+            calc('poly_sum',n,f'{name}の内側の角を全部合わせると何度？',180*t,'°',
+                 [180*(t+2),180*(t+1),180*(t-1)],f'1つの頂点から対角線を引くと、三角形が{t}こ。180×{t}＝{180*t}°です。',dict(sides=t+2))
+        for n in range(12):
+            k=n%3
+            sides=[[3,5,4],[6,10,8],[9,15,12],[12,20,16]][n//3]
+            v=sides[k]
+            calc('congruent',n,'2つの三角形は合同です。同じ印の頂点が重なります。？の辺は何cm？',v,'cm',
+                 sides+[sum(sides)-v],f'？の辺の両はしの印を見ます。左で同じ印をつなぐ辺は{v}cm。重なる辺の長さは同じなので、{v}cmです。',
+                 dict(match=k,lengths=sides,turn=n%4),['？の両はしの印を見よう。','左で同じ2つの印をさがそう。'],
+                 ['ぴったり重なる形を合同といいます。','向きが変わっても、重なる辺の長さは同じです。','辺の両はしの印を見て、重なる辺をさがそう。'])
+        for n,(w,h,x,y) in enumerate([(3,3,1,1),(4,3,1,2),(4,4,2,2),(5,3,2,1),(5,4,2,3),(5,5,3,2),(6,3,3,1),(6,4,2,2),(6,5,4,2),(7,4,3,2),(7,5,2,3),(8,5,3,3)]):
+            calc('grid',n,'1マスは1cm²です。青いL字形の面積は何cm²？',w*h-x*y,'cm²',
+                 [w*h,x*y,w*h-x,w*h-y],f'まわりの長方形は{h}×{w}＝{w*h}cm²。右上の{y}×{x}＝{x*y}cm²を引くと、{w*h-x*y}cm²です。',
+                 dict(w=w,h=h,box=[0,0,w,h],poly=[[0,0],[w-x,0],[w-x,y],[w,y],[w,h],[0,h]],cuts=[[[w-x,0],[w,0],[w,y],[w-x,y]]]),
+                 ['青いマスを1だんずつ数えよう。','長方形から右上の白いマスを引いてもいいよ。'])
+        for n,(a,b) in enumerate([(2,4),(2,6),(3,3),(3,4),(3,6),(3,7),(4,4),(4,6),(4,8),(5,5),(5,7),(6,8),(6,9),(7,9)]):
+            calc('rect',n,f'たて{a}cm、よこ{b}cmの長方形の面積は何cm²？',a*b,'cm²',[a+b,2*(a+b),a*b-b],
+                 f'1だんに{b}こ、それが{a}だん。1cm²のマスが{a}×{b}＝{a*b}こで、面積は{a*b}cm²です。',dict(a=a,b=b))
+        for n,(b,h,off) in enumerate([(4,3,0),(6,3,0),(8,2,0),(4,4,0),(7,4,0),(8,5,0),(4,4,3),(7,4,3),(8,4,3),(9,4,3),(6,3,4),(8,6,0),(9,6,0),(6,6,0)]):
+            v=b*h//2
+            calc('tri_half',n,f'底辺{b}cm、高さ{h}cmの三角形の面積は何cm²？',v,'cm²',[b*h,b+h,v+h],
+                 f'同じ三角形をもう1つ合わせると、面積は{b}×{h}＝{b*h}cm²。1つ分は{b*h}÷2＝{v}cm²です。',dict(b=b,h=h,off=off,side=5 if off else None),
+                 ['底辺に垂直な高さを見よう。','同じ三角形を合わせたら、最後に半分にしよう。'])
+        for n,(h,off,b) in enumerate([(4,3,b) for b in range(4,10)]+[(3,4,b) for b in range(5,10)]):
+            calc('para',n,f'底辺{b}cm、高さ{h}cm、ななめの辺が5cmの平行四辺形です。面積は何cm²？',b*h,'cm²',
+                 [5*b,5*h,b+h,b*h//2],f'左はしを右に移すと、たて{h}cm、よこ{b}cmの長方形です。面積は{b}×{h}＝{b*h}cm²です。',dict(b=b,h=h,off=off,side=5))
+        for n,(a,b,c) in enumerate([(2,2,2),(2,2,3),(2,3,2),(2,3,3),(2,4,2),(2,4,3),(3,3,3),(3,3,4),(2,4,4),(3,2,5),(2,3,5),(3,3,5)]):
+            calc('cubes',n,f'1辺1cmの積み木をたて{a}こ、よこ{b}こ、すき間なく{c}だん積みます。体積は何cm³？',a*b*c,'cm³',
+                 [a*b,a+b+c,a*b+c,a*b*(c-1)],f'上から見ると1だんに{a}×{b}＝{a*b}こ。{c}だんで{a*b}×{c}＝{a*b*c}こなので、体積は{a*b*c}cm³です。',dict(a=a,b=b,c=c))
+        for n,(kind,a,k) in enumerate((kind,a,k) for kind in ['rect','tri'] for a,k in [(2,2),(2,3),(2,4),(3,2),(3,3),(4,2)]):
+            name,edge=('長方形','よこ') if kind=='rect' else ('三角形','底辺')
+            b=a*k
+            calc('times',n,f'高さが同じ2つの{name}です。{edge}は左が{a}cm、右が{b}cm。右の面積は左の何倍？',k,'倍',
+                 [b-a,b,a,k+1],f'高さが同じなので、{edge}が何倍かを考えます。{b}÷{a}＝{k}。面積も{k}倍です。',dict(kind=kind,small=a,big=b,h=4),
+                 ['高さは同じだよ。','右の長さに左の長さがいくつ分あるかな？'])
+    
+        questions = [q for q in questions if q['is_calculation']]
     for q in questions:
         q['prompt_ruby'] = _ruby_annotate(q['prompt'], _BRIDGE_RUBY_D)
         q['explanation_ruby'] = _ruby_annotate(q['explanation'], _BRIDGE_RUBY_D)
-        assert not any(_ruby_bare_kanji(t) for t in (q['prompt_ruby'], q['explanation_ruby'], *q['params']['lesson'])), q['id']
+        for t in (q['prompt_ruby'], q['explanation_ruby'], *q['params']['lesson']):
+            assert not _ruby_bare_kanji(t), t
     return questions
 
 
@@ -4838,20 +4980,154 @@ CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
 CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
 
 
+# 旧版の記録を復元できるよう、元のカタログも履歴に残す。
+CM_CALC_LEVELS.append('preintermediate')
+BANK.extend(bridge_lab_questions(calculation=True))
+BY_ID.update({q['id']: q for q in BANK})
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_split_calculation_catalog(*cm_build_catalog(BANK, 10), BANK)
+CM_QUESTIONS = {e['entry_id']: e['payload'] for e in CM_CATALOG if e['entry_type'] == 'question'}
+CM_CATALOG_HISTORY += CM_CATALOG
+CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
+CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
+
+
+def _revised_bridge_lesson(q):
+    # 以前の問題と解答履歴を保持し、正方形と合同の教材を差し替える。
+    if q['family']=='bridge_congruent' and 'base' in q['params']:
+        lesson=q['params']['lesson'][:2]+['{青|あお}い{三角形|さんかくけい}を{指|ゆび}で{動|うご}かそう。タップで90°{回転|かいてん}し、{長押|ながお}しで{裏返|うらがえ}せます。']
+        operation='青い三角形を指で動かす。タップで90°回転し、長押しで裏返す。'
+        return dict(q,params=dict(q['params'],lesson=lesson),control=operation,
+                    learning=dict(q['learning'],operation=operation))
+    if q['family'] != 'bridge_poly_sum' or q['params']['sides'] != 4:
+        return q
+    prompt='正方形の4つの角を、全部合わせると何度？'
+    skill='正方形の角の和'
+    explanation='正方形の4つの角は全部直角です。直角は90°なので、90×4＝360°です。'
+    lesson=['正方形の4つの角は、どれも直角です。','赤い印が直角の印です。直角は90°です。','90°が4つあります。90＋90＋90＋90で求められます。']
+    hints=['赤い印をさがそう。','直角は90°だよ。','90°がいくつ分あるかな？']
+    discovery='正方形は直角が4つ。直角は90°'
+    def ruby(text):
+        marked=_ruby_annotate(text, _BRIDGE_RUBY_D)
+        assert not _ruby_bare_kanji(marked),marked
+        return marked
+    return dict(q, skill=skill,action=skill,prompt=prompt,prompt_ruby=ruby(prompt),alt=skill+'。'+prompt,
+                explanation=explanation,explanation_ruby=ruby(explanation),params=dict(q['params'],lesson=list(map(ruby,lesson))),
+                hints=hints,reason_choices=[discovery],bridge=discovery+'。',
+                learning=dict(q['learning'],goal=skill,discovery=discovery,
+                              hint_steps=[dict(text=h,focus=skill) for h in hints]))
+
+BANK[:]=[_revised_bridge_lesson(q) for q in BANK]
+BY_ID.update({q['id']: q for q in BANK})
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_split_calculation_catalog(*cm_build_catalog(BANK, 10), BANK)
+CM_QUESTIONS = {e['entry_id']: e['payload'] for e in CM_CATALOG if e['entry_type'] == 'question'}
+CM_CATALOG_HISTORY += CM_CATALOG
+CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
+CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
+
+
+def _area_bridge_lesson(q):
+    p=q['params']
+    if q['family']=='bridge_times' and p['kind']=='tri' and p['big']==2*p['small']:
+        lesson=['{頂点|ちょうてん}を{横|よこ}に{動|うご}かしても、{底辺|ていへん}と{高|たか}さが{同|おな}じなら、{面積|めんせき}は{変|か}わりません。',
+                '{右|みぎ}の{頂点|ちょうてん}を{真|ま}ん{中|なか}にして、3つの{辺|へん}が{同|おな}じ{長|なが}さの{正三角形|せいさんかくけい}を{作|つく}ろう。',
+                '{左|ひだり}の{頂点|ちょうてん}を{右端|みぎはし}の{真上|まうえ}へ。オレンジの{三角形|さんかくけい}を{動|うご}かして、{重|かさ}ねてみよう。']
+        operation='頂点を横に動かし、左の三角形を右に重ねて比べる。'
+        return dict(q,params=dict(p,lesson=lesson,h=p['big']*math.sqrt(3)/2),control=operation,
+                    learning=dict(q['learning'],operation=operation))
+    if q['family']=='bridge_tri_half':
+        lesson=list(q['params']['lesson'])
+        lesson[0]='{同|おな}じ{三角形|さんかくけい}を2つ{合|あ}わせよう。'+('はしを{切|き}って{移|うつ}すと、' if q['params']['off'] else '')+'{長方形|ちょうほうけい}になります。1cm²のブロックを{置|お}いて、{広|ひろ}さを{数|かぞ}えよう。'
+        return dict(q,params=dict(q['params'],lesson=lesson))
+    if q['family']=='bridge_grid':
+        four=len(q['params']['cuts'])==4
+        lesson=['1マスの{広|ひろ}さは1cm²です。{青|あお}い{部分|ぶぶん}の{面積|めんせき}を{求|もと}めます。',
+                'オレンジの{部分|ぶぶん}だけを{指|ゆび}で{右|みぎ}へ{動|うご}かそう。'+
+                ('{正方形|せいほうけい}と{長方形|ちょうほうけい}のどちらも{作|つく}れます。' if four else ''),
+                '{並|なら}べ{方|かた}が{変|か}わっても{面積|めんせき}は{同|おな}じです。{外枠|そとわく}の{面積|めんせき}から、オレンジの{面積|めんせき}を{引|ひ}こう。']
+        operation='オレンジの部分を右へ移して面積を計算し、外枠から引く。'
+        updated=dict(q,params=dict(q['params'],lesson=lesson),control=operation,
+                     learning=dict(q['learning'],operation=operation))
+        if four:
+            updated['explanation']='外枠は3×3＝9cm²。四隅の三角形を集めると、2×2の正方形でも4×1の長方形でも4cm²です。青い部分は9−4＝5cm²です。'
+            updated['explanation_ruby']='{外枠|そとわく}は3×3＝9cm²。{四隅|よすみ}の{三角形|さんかくけい}を{集|あつ}めると、2×2の{正方形|せいほうけい}でも4×1の{長方形|ちょうほうけい}でも4cm²です。{青|あお}い{部分|ぶぶん}は9−4＝5cm²です。'
+        return updated
+    return q
+
+BANK[:]=[_area_bridge_lesson(q) for q in BANK]
+BY_ID.update({q['id']: q for q in BANK})
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_split_calculation_catalog(*cm_build_catalog(BANK, 10), BANK)
+CM_QUESTIONS = {e['entry_id']: e['payload'] for e in CM_CATALOG if e['entry_type'] == 'question'}
+CM_CATALOG_HISTORY += CM_CATALOG
+CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
+CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
+
+
+def _clock_minute_lesson(q):
+    if q['family']!='bridge_turn':
+        return q
+    minutes=q['params']['minute']
+    lesson=[
+        '{時計|とけい}の{長|なが}い{針|はり}は、1{分|ぷん}につき6°{回|まわ}ります。',
+        '60{分|ぷん}で1{周|しゅう}、つまり360°です。1{分|ぷん}では、360°÷60＝6°です。',
+        f'{minutes}{{分|ふん}}では、6°が{minutes}{{個|こ}}{{分|ぶん}}です。6×{minutes}を{{計算|けいさん}}してみよう。']
+    reading='ぷん' if minutes%10==0 else 'ふん'
+    lesson[2]=lesson[2].replace('{分|ふん}','{分|'+reading+'}')
+    why=f'時計の長い針は1分につき6°回ります。{minutes}分では、6×{minutes}＝{6*minutes}°です。'
+    hints=['長い針は60分で360°回ります。','1分につき6°です。','6に分の数をかけよう。']
+    discovery='時計の長い針は1分につき6°回ります'
+    return dict(q,params=dict(q['params'],lesson=lesson),hints=hints,explanation=why,
+                explanation_ruby=_ruby_annotate(why,_BRIDGE_RUBY_D).replace('{回|かい}り','{回|まわ}り'),bridge=discovery+'。',
+                reason_choices=[discovery],learning=dict(q['learning'],discovery=discovery,
+                hint_steps=[dict(text=t,focus=q['skill']) for t in hints]))
+
+BANK[:]=[_clock_minute_lesson(q) for q in BANK]
+BY_ID.update({q['id']: q for q in BANK})
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_split_calculation_catalog(*cm_build_catalog(BANK, 10), BANK)
+CM_QUESTIONS = {e['entry_id']: e['payload'] for e in CM_CATALOG if e['entry_type'] == 'question'}
+CM_CATALOG_HISTORY += CM_CATALOG
+CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
+CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
+
+
 BRIDGE_LAB_JS = r'''
 // 準中級（bridge_lab）：まなぶ（知識の解説）→ 例題。図を動かして「なぜそうなるか」を確かめる。
 // 例題の答えの数字は図に出さない（考え方だけを見せる）。
 const bridgeStore={};
+// 復元した問題でも、問題群から描画方法を一意に決める。
+function bridgeQuestion(q){
+ if(!q || !BRIDGE_ORDER.includes(q.family))return false;
+ const lab=q.family.slice(7);
+ if(q.visual!=='bridge_lab')q.visual='bridge_lab';
+ if(q.learning?.interaction!=='bridge_lab')q.learning={...q.learning,interaction:'bridge_lab'};
+ if(q.params.lab!==lab)q.params.lab=lab;
+ return true;
+}
+function ensureBridgeBoard(q,svg){
+ if(!svg)return;
+ svg.setAttribute('hidden','');
+ if(svg.childElementCount)svg.replaceChildren();
+ let panel=$('#bridgeLab');
+ if(!panel?.querySelector('#brBoard')||panel.dataset.question!==q.id){
+  panel?.remove();
+  svg.insertAdjacentHTML('afterend',bridgeLabControls(q));
+  panel=$('#bridgeLab');
+ }
+ const board=$('#brBoard');
+ if(!board.childElementCount||!panel.dataset.ready){
+  setupBridgeLab(q);
+  panel.dataset.ready='1';
+ }
+}
 const BRIDGE_ORDER=['bridge_turn','bridge_straight','bridge_tri_sum','bridge_poly_sum','bridge_congruent','bridge_grid','bridge_rect','bridge_tri_half','bridge_para','bridge_cubes','bridge_times'];
 function brRuby(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])).replace(/\{([^|{}]+)\|([^{}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>')}
-function bridgeState(q){const key=q.id+'|'+index;if(!bridgeStore[key])bridgeStore[key]={step:0,seen:1,n:2,t:0,gather:false,diag:false,sel:null,rot:0,flip:false,box:false,cut:false,rows:0,hline:false,copy:false,move:0,layers:1,place:0,logged:false};return bridgeStore[key]}
+function bridgeState(q){const key=q.id+'|'+index;if(!bridgeStore[key])bridgeStore[key]={step:0,seen:1,n:12,t:0,gather:false,diag:false,piece:null,rot:0,flip:false,box:false,cut:false,rows:0,hline:false,copy:false,move:0,layers:1,place:0,logged:false};return bridgeStore[key]}
 const BR_TEXT={
- next:'つぎへ ▶',prev:'◀ もどる',
+ next:'つぎへ ▶',prev:'◀ もどる',mark:'？の{両|りょう}はしを{見|み}る',
  turn:'{等分|とうぶん}する',straight:'{線|せん}を{動|うご}かす',gather:'3つの{角|かく}を{集|あつ}める',diag:'1つの{頂点|ちょうてん}から{対角線|たいかくせん}を{引|ひ}く',
  rot:'{回|まわ}す',flip:'{裏返|うらがえ}す',box:'まわりを{長方形|ちょうほうけい}で{囲|かこ}む',cut:'いらない{部分|ぶぶん}に{色|いろ}をぬる',
  row:'1だんずつマスをならべる',hline:'{高|たか}さの{線|せん}を{引|ひ}く',copy:'{同|おな}じ{三角形|さんかくけい}をもう1つ{合|あ}わせる',
  move:'{左|ひだり}はしの{三角形|さんかくけい}を{右|みぎ}へ{移|うつ}す',layers:'{積|つ}み{上|あ}げる',place:'{左|ひだり}を{右|みぎ}にならべる',split:'{右|みぎ}の{三角形|さんかくけい}を{分|わ}ける',
- reset:'もとにもどす',lesson:'まなぶ',example:'{例題|れいだい}'
+ tiles:'1cm²を{置|お}く',metre:'1m²で{練習|れんしゅう}',clearTiles:'ブロックを{消|け}す',square:'{正方形|せいほうけい}',long:'{長方形|ちょうほうけい}',bars:'みじかい ぼうを ならべる',reset:'もとにもどす',lesson:'まなぶ',example:'{例題|れいだい}'
 };
 document.addEventListener('click',e=>{
  if(!e.target.closest||!e.target.closest('#check'))return;
@@ -4864,90 +5140,570 @@ function bridgeLabControls(q){
  const p=q.params,lab=p.lab,B=k=>`<button type="button" class="br-btn" data-br="${k}">${brRuby(BR_TEXT[k])}</button>`;
  let tools='';
  if(lab==='turn')tools=`<div class="br-row">${[2,3,4,6,12].map(n=>`<button type="button" class="br-btn" data-br-n="${n}">${n}${brRuby('{等分|とうぶん}')}</button>`).join('')}</div>`;
- else if(lab==='straight')tools=`<label class="br-range"><span>${brRuby(BR_TEXT.straight)}</span><input type="range" id="brRange" min="0" max="100" value="0"></label>`;
+ else if(lab==='straight')tools=`<label class="br-range"><span>${brRuby(BR_TEXT.straight)}</span><input type="range" id="brRange" min="20" max="160" value="${p.red}"></label><div class="br-row">${B('reset')}</div>`;
  else if(lab==='tri_sum')tools=`<div class="br-row">${B('gather')}${B('reset')}</div>`;
  else if(lab==='poly_sum')tools=`<div class="br-row">${B('diag')}${B('reset')}</div>`;
- else if(lab==='congruent')tools=`<div class="br-row">${['A','B','C'].map(k=>`<button type="button" class="br-btn" data-br-sel="${k}">「もと」を${k}に${brRuby('{重|かさ}ねる')}</button>`).join('')}</div><div class="br-row">${B('rot')}${B('flip')}${B('reset')}</div>`;
- else if(lab==='grid')tools=`<div class="br-row">${B('box')}${B('cut')}${B('reset')}</div>`;
+ else if(lab==='congruent'&&p.lengths)tools=`<div class="br-row">${B('mark')}${B('reset')}</div>`;
+ else if(lab==='congruent')tools=`<div class="br-gestures">${brRuby('{青|あお}い{三角形|さんかくけい}を{指|ゆび}で{動|うご}かそう。')}<br>${brRuby('タップで90°{回転|かいてん}　{長押|ながお}しで{裏返|うらがえ}す')}</div><div class="br-row">${B('reset')}</div>`;
+ else if(lab==='grid')tools=`<div class="br-cut-tools">
+ <div class="br-row">${p.cuts.length===4?B('square')+B('long'):''}${B('reset')}</div>
+ <div id="brAreaWork" hidden><label><span id="brAreaExpr"></span><input id="brAreaValue" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="オレンジの面積"> cm²</label><div id="brAreaReply" role="status"></div></div>
+ <div class="br-row">${B('box')}${B('cut')}</div></div>`;
  else if(lab==='rect')tools=`<div class="br-row">${B('row')}${B('reset')}</div>`;
- else if(lab==='tri_half')tools=`<div class="br-row">${B('hline')}${B('copy')}${B('reset')}</div>`;
+ else if(lab==='tri_half')tools=`<div class="br-tile-tools"><div id="brTileCount" hidden aria-live="polite"></div>
+ <div class="br-row">${B('tiles')}${B('metre')}${B('clearTiles')}</div>
+ <div class="br-row">${p.side?B('hline'):''}${B('copy')}${B('reset')}</div></div>`;
  else if(lab==='para')tools=`<label class="br-range"><span>${brRuby(BR_TEXT.move)}</span><input type="range" id="brRange" min="0" max="100" value="0"></label>`;
  else if(lab==='cubes')tools=`<label class="br-range"><span>${brRuby(BR_TEXT.layers)}</span><input type="range" id="brRange" min="1" max="${p.c}" value="1" step="1"></label>`;
- else if(lab==='times')tools=`<div class="br-row">${B(p.kind==='tri'?'split':'place')}${B('reset')}</div>`;
- return `<div class="br" id="bridgeLab"><div class="br-lesson"><div class="br-tag">${brRuby(BR_TEXT.lesson)} <span id="brStepNo"></span></div><p id="brLessonText" class="br-text"></p><div class="br-row br-nav"><button type="button" class="br-btn" id="brPrev">${brRuby(BR_TEXT.prev)}</button><button type="button" class="br-btn" id="brNext">${brRuby(BR_TEXT.next)}</button></div></div><svg id="brBoard" class="br-board" viewBox="0 0 360 280" role="img" aria-label="${esc(q.skill)}"></svg>${tools}<p id="brMsg" class="br-msg" role="status"></p></div>`;
+ else if(brTwin(p))tools=`<div class="br-gestures">${brRuby('2つの{頂点|ちょうてん}を{横|よこ}に{動|うご}かそう。')}<br>${brRuby('{底辺|ていへん}も{高|たか}さも{変|か}わらないよ。')}</div><div class="br-row">${B('split')}${B('reset')}</div>`;
+ else if(lab==='times')tools=`<div class="br-row">${B(p.kind==='tri'?'split':p.kind==='bar'?'bars':'place')}${B('reset')}</div>`;
+ return `<div class="br" id="bridgeLab" data-question="${esc(q.id)}"><div class="br-lesson"><div class="br-tag" style="display:flex;align-items:center;gap:6px">${brRuby(BR_TEXT.lesson)} <span id="brStepNo"></span><small style="color:#586b65">v20</small><button type="button" id="brListen">🔊 ${brRuby("{説明|せつめい}を{聞|き}く")}</button></div><p id="brLessonText" class="br-text"></p><div id="brSpeechNote" role="status" style="color:#904218;font-size:14px" hidden></div><div class="br-row br-nav"><button type="button" class="br-btn" id="brPrev">${brRuby(BR_TEXT.prev)}</button><button type="button" class="br-btn" id="brNext">${brRuby(BR_TEXT.next)}</button></div></div><svg id="brBoard" class="br-board" width="360" height="280" viewBox="0 0 360 280" role="${(brTwin(p)||lab==='tri_half'||lab==='grid'||(p.base&&lab==='congruent'))?'group':'img'}" aria-label="${esc(q.skill)}"></svg>${['turn','straight'].includes(lab)?bridgeTurnTools(lab==='straight') : ''}${tools}<p id="brMsg" class="br-msg" role="status"></p></div>`;
 }
 function brArc(cx,cy,r,a0,a1,fill){const p=a=>[cx+r*Math.cos(a*Math.PI/180),cy-r*Math.sin(a*Math.PI/180)];const [x0,y0]=p(a0),[x1,y1]=p(a1),large=Math.abs(a1-a0)>180?1:0,sweep=a1>a0?0:1;return `<path d="M${cx} ${cy}L${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${large} ${sweep} ${x1.toFixed(1)} ${y1.toFixed(1)}Z" fill="${fill}"/>`}
 function brPlain(s){return String(s).replace(/\{([^|{}]+)\|[^{}]+\}/g,'$1')}
 function brPoly(pts,attrs){return `<polygon points="${pts.map(p=>p.map(v=>v.toFixed(1)).join(',')).join(' ')}" ${attrs}/>`}
 function brText(x,y,t,cls='br-label'){return `<text x="${x.toFixed?x.toFixed(1):x}" y="${y.toFixed?y.toFixed(1):y}" class="${cls}" text-anchor="middle">${t}</text>`}
 const BR_COLORS=['#e07a5f','#3d85c6','#81b29a','#f2cc8f','#9b72cf'];
+const TURN_COLORS=['#ffdb93','#a9e6d4','#b7d9fc','#edc1e7'];
+function bridgeTurnTools(half){
+ return `<div class="br-turn"><div class="br-ref">${TURN_COLORS.slice(0,half?2:4).map((c,i)=>`<span style="background:${c}">90°</span>`).join('+')}＝${half?180:360}°</div>
+ <div class="br-row"><button class="br-btn" id="brPlay" type="button"></button>
+ <button class="br-btn" id="brQuarter" type="button">90°ずつ</button>
+ <button class="br-btn" id="brExample" type="button">${brRuby('{問題|もんだい}へ')}</button></div></div>`;
+}
+function drawTurnLesson(svg,s){
+ const d=s.degrees,pt=(a,r)=>[180+r*Math.sin(a*Math.PI/180),135-r*Math.cos(a*Math.PI/180)];
+ let h='<circle cx="180" cy="135" r="102" fill="#f1f5f3" stroke="#829f96" stroke-width="2"/>';
+ for(let i=0;i<4;i++){
+  const a=i*90;
+  if(d>a)h+=brArc(180,135,100,90-a,90-Math.min(a+90,d),TURN_COLORS[i]);
+  const [x,y]=pt(a,100);
+  h+=`<path d="M180 135L${x} ${y}" stroke="#57736d" stroke-dasharray="4 4" stroke-width="1.5"/>`;
+  if(d>=a+90)h+=brText(...pt(a+45,64),'90°');
+ }
+ for(let i=0;i<60;i++){
+  const [x,y]=pt(i*6,101),[u,v]=pt(i*6,i%5?97:92);
+  h+=`<path d="M${x} ${y}L${u} ${v}" stroke="#54746c" stroke-width="${i%5?1:2.5}"/>`;
+ }
+ for(const [a,k] of [[0,12],[90,3],[180,6],[270,9]]){
+  const [x,y]=pt(a,80);h+=brText(x,y+5,k,'br-label');
+ }
+ h+=brText(180,22,'0° / 360°')+brText(313,142,'90°')+brText(180,262,'180°')+brText(46,142,'270°');
+ h+='<path d="M180 135V35" stroke="#23564e" stroke-width="4"/>';
+ h+=`<g transform="rotate(${d} 180 135)"><path d="M180 135V49" stroke="#bc3b1b" stroke-width="5"/><path d="M180 33l-9 19h18Z" fill="#bc3b1b"/></g><circle cx="180" cy="135" r="24" fill="white" stroke="#315d55"/>`;
+ h+=brText(180,141,Math.floor(d)+'°','br-label br-red');
+ svg.innerHTML=h;
+ const k=Math.floor(d/90);
+ document.querySelectorAll('.br-ref span').forEach((el,i)=>el.classList.toggle('on',i<k));
+ const msg=['12から、{時計|とけい}の{針|はり}と{同|おな}じ{向|む}きに{回|まわ}るよ。','90°は{直角|ちょっかく}。1{周|しゅう}の4{分|ぶん}の1。','90°＋90°＝180°。{半周|はんしゅう}で{一直線|いっちょくせん}。','90°が3つで270°。あと90°だよ。','90°が4つで360°。1{周|しゅう}して12に{戻|もど}ったよ。'][k];
+ const m=$('#brMsg');if(m.dataset.turn!==String(k)){m.dataset.turn=String(k);m.innerHTML=brRuby(msg)}
+}
+function drawHalfTurn(svg,s){
+ const d=s.degrees;
+ let h=brArc(180,196,126,0,180,'#edf2f1');
+ if(d>0)h+=brArc(180,196,126,0,Math.min(90,d),TURN_COLORS[0]);
+ if(d>90)h+=brArc(180,196,126,90,d,TURN_COLORS[1]);
+ h+='<path d="M54 196A126 126 0 0 1 306 196M180 196V58M20 196H340" fill="none" stroke="#67867e" stroke-dasharray="5 4" stroke-width="2"/>';
+ h+='<path d="M180 196H338" stroke="#245447" stroke-width="5"/>';
+ if(d>=90)h+=brText(238,142,'90°')+'<path d="M180 178h18v18" fill="none" stroke="#245447" stroke-width="2"/>';
+ if(d>=180)h+=brText(122,142,'90°')+'<path d="M180 178h-18v18" fill="none" stroke="#245447" stroke-width="2"/>';
+ h+=`<g transform="rotate(${-d} 180 196)"><path d="M180 196H320" stroke="#c04720" stroke-width="5"/><path d="M338 196l-20 -9v18Z" fill="#c04720"/></g><circle cx="180" cy="196" r="6" fill="#183e35"/>`;
+ h+=brText(180,34,'90°')+brText(324,224,'0°')+brText(36,224,'180°');
+ h+=brText(180,251,d===180?'90° ＋ 90° ＝ 180°':Math.floor(d)+'°','br-label br-red');
+ svg.innerHTML=h;
+ const k=Math.floor(d/90);
+ document.querySelectorAll('.br-ref span').forEach((el,i)=>el.classList.toggle('on',i<k));
+ const m=$('#brMsg');
+ if(m.dataset.turn!==String(k)){
+  m.dataset.turn=String(k);
+  m.innerHTML=brRuby(['{右|みぎ}から{上|うえ}へ、{針|はり}が{回|まわ}るよ。','{真上|まうえ}で90°。これが{直角|ちょっかく}だよ。','{半周|はんしゅう}すると{反対|はんたい}{向|む}き。2{本|ほん}の{線|せん}が{一直線|いっちょくせん}になるよ。'][k]);
+ }
+}
+
+function setupTurnLesson(q,s){
+ const half=q.params.lab==='straight',limit=half?180:360;
+ const paint=half?drawHalfTurn:drawTurnLesson;
+ const stop=()=>{cancelAnimationFrame(anim);s.playing=false};
+ const run=step=>{
+  stop();
+  if(s.degrees==null||s.degrees>=limit)s.degrees=0;
+  s.playing=true;
+  const from=s.degrees,to=(Math.floor(from/90)+1)*90;
+  bridgeDraw(q);resize();
+  animateGeometry(1250*(to-from)/90,t=>{
+   s.degrees=from+(to-from)*Math.min(t*1.3,1);
+   paint($('#brBoard'),s);
+  },()=>{
+   s.degrees=to;
+   if(!step&&to<limit){run(false);return}
+   s.playing=false;bridgeDraw(q);resize();
+  });
+ };
+ $('#brPlay').onclick=()=>{if(s.playing){stop();bridgeDraw(q)}else run(false)};
+ $('#brQuarter').onclick=()=>run(true);
+ $('#brExample').onclick=()=>{
+  stop();s.degrees=null;delete $('#brMsg').dataset.turn;
+  document.querySelectorAll('.br-ref span').forEach(el=>el.classList.remove('on'));
+  bridgeDraw(q);resize();
+ };
+}
+
+const brTargets=[[65,205],[180,205],[295,205]];
+function bindBridgePiece(svg,s){
+ const piece=svg.querySelector('#brPiece');
+ if(!piece)return;
+ const p=s.piece??={x:180,y:80};
+ let drag=null,timer;
+ function paint(){
+  piece.setAttribute('transform',`translate(${p.x} ${p.y}) rotate(${-90*s.rot}) scale(${s.flip?-1:1} 1)`);
+ }
+ function shift(x,y){
+  p.x=Math.max(46,Math.min(314,x));p.y=Math.max(46,Math.min(230,y));paint();
+ }
+ function flip(){
+  s.flip=!s.flip;s.rot=(4-s.rot)%4;paint();
+  piece.animate([{opacity:.35},{opacity:1}],{duration:220});
+ }
+ function rotate(){s.rot=(s.rot+1)%4;paint()}
+ function local(e){
+  return new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+ }
+ function snap(){
+  // どの候補にも同じ半径で中心を合わせ、向きや正誤は補正しない。
+  for(const [x,y] of brTargets)if(Math.hypot(x-p.x,y-p.y)<36){shift(x,y);break}
+ }
+ paint();
+ piece.oncontextmenu=e=>e.preventDefault();
+ piece.onpointerdown=e=>{
+  if(drag||e.button!==0)return;
+  e.preventDefault();piece.setPointerCapture(e.pointerId);
+  const start=local(e);
+  drag={id:e.pointerId,dx:p.x-start.x,dy:p.y-start.y,x:e.clientX,y:e.clientY};
+  piece.style.cursor='grabbing';
+  timer=setTimeout(()=>{
+   if(!piece.isConnected||!drag||drag.moved)return;
+   drag.held=true;flip();
+  },550);
+ };
+ piece.onpointermove=e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
+  clearTimeout(timer);drag.moved=true;
+  const at=local(e);shift(at.x+drag.dx,at.y+drag.dy);
+ };
+ piece.onpointerup=piece.onpointercancel=piece.onlostpointercapture=e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  clearTimeout(timer);
+  if(e.type==='pointerup'){
+   if(drag.moved||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=5){const at=local(e);shift(at.x+drag.dx,at.y+drag.dy);snap()}
+   else if(!drag.held)rotate();
+  }
+  drag=null;piece.style.cursor='grab';
+ };
+ piece.onkeydown=e=>{
+  if(e.key==='Enter'||e.key===' ')rotate();
+  else if(e.key.toLowerCase()==='f')flip();
+  else if(e.key.startsWith('Arrow')){
+   shift(p.x+10*((e.key==='ArrowRight')-(e.key==='ArrowLeft')),p.y+10*((e.key==='ArrowDown')-(e.key==='ArrowUp')));
+  }else return;
+  e.preventDefault();
+ };
+}
+
+// 方眼の同じ縮尺で余白だけを移す。頂点はすべてマス単位。
+function brCutPlan(p,long){
+ const rect=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+ if(p.cuts.length===4){
+  // 1×2の長方形を2組。各組の2枚は180度回転の関係。
+  const slots=[];
+  for(let i=0;i<2;i++){
+   const x=long?0:i,y=long?2*i:0;
+   slots.push([[x,y],[x+1,y],[x,y+2]],[[x+1,y+2],[x,y+2],[x+1,y]]);
+  }
+  return {from:p.cuts,slots,w:long?1:2,h:long?4:2};
+ }
+ if(p.poly.length===3){
+  // 4×3 の半分を中央で切り、左の部分を半回転。
+  return {from:[[[0,0],[2,0],[2,1.5]],[[2,0],[4,0],[4,3],[2,1.5]]],
+   slots:[[[2,3],[0,3],[0,1.5]],[[0,0],[2,0],[2,3],[0,1.5]]],w:2,h:3,fixed:true};
+ }
+ const [[x,y],,[x2,y2]]=p.cuts[0],w=x2-x,h=y2-y;
+ const from=[],slots=[];
+ for(let i=0;i<w;i++){
+  from.push(rect(x+i,y,1,h));slots.push(rect(i,0,1,h));
+ }
+ return {from,slots,w,h};
+}
+function brDrawCuts(q,s,svg){
+ const p=q.params,plan=brCutPlan(p,s.long),{from,slots,w,h}=plan;
+ const at=s.placed??=from.map(()=>-1);
+ const u=Math.min(52,306/(p.w+w),198/Math.max(p.h,h));
+ const ox=12,oy=132-u*p.h/2,dx=348-w*u,dy=132-h*u/2;
+ const map=(pts,x,y)=>pts.map(([a,b])=>[x+a*u,y+b*u]);
+ const src=from.map(t=>map(t,ox,oy)),dest=slots.map(t=>map(t,dx,dy));
+ const mid=t=>t.reduce(([x,y],[a,b])=>[x+a/t.length,y+b/t.length],[0,0]);
+ const remaining=at.filter(v=>v<0).length,done=!remaining;
+ const colors=['#ffa953','#ffd37d','#ffb866','#ffdb91'];
+ const grid=(x,y,a,b)=>{
+  let g='';
+  for(let i=0;i<=a;i++)g+=`<path d="M${x+i*u} ${y}v${b*u}" stroke="#90acae"/>`;
+  for(let j=0;j<=b;j++)g+=`<path d="M${x} ${y+j*u}h${a*u}" stroke="#90acae"/>`;
+  return g;
+ };
+ const name=w===h?'せいほうけい':'ちょうほうけい';
+ let html=brText(ox+p.w*u/2,20,'もとの ず','br-label')+brText(Math.min(291,dx+w*u/2),20,name,'br-label');
+ html+=grid(ox,oy,p.w,p.h)+brPoly(map(p.poly,ox,oy),'id="brFixedBlue" fill="#a8d1ed" fill-opacity=".68" stroke="#295c67" stroke-width="3" pointer-events="none"');
+ html+=`<rect x="${ox}" y="${oy}" width="${p.w*u}" height="${p.h*u}" fill="none" stroke="#295c67" stroke-width="2"/>`;
+ html+=grid(dx,dy,w,h);
+ for(const [i,t] of dest.entries()){
+  html+=brPoly(t,`data-slot="${i}" fill="#fffaed" fill-opacity=".42" stroke="#a77839" stroke-width="1.8" stroke-dasharray="5 4"`);
+ }
+ const arrowX=(ox+p.w*u+dx)/2;
+ html+=brText(arrowX,138,'→','br-label');
+ for(const [i,t] of src.entries()){
+  if(at[i]>=0)html+=brPoly(t,'fill="#fff8ed" fill-opacity=".45" stroke="#b8a994" stroke-dasharray="4 4"');
+  const pts=at[i]<0?t:dest[at[i]];
+  html+=brPoly(pts,`data-cut-piece="${i}" tabindex="0" role="button" aria-label="オレンジの部分 ${i+1}、${at[i]<0?'移す':'戻す'}" fill="${colors[i]}" fill-opacity=".87" stroke="#a14d0a" stroke-width="2" stroke-linejoin="round"`);
+ }
+ html+=`<g pointer-events="none" opacity=".65">${grid(dx,dy,w,h)}</g>`;
+ if(done)html+=`<rect x="${dx}" y="${dy}" width="${w*u}" height="${h*u}" fill="none" stroke="#168268" stroke-width="3" pointer-events="none"/>`;
+ html+=brText(180,263,done?`${p.h} × ${p.w} − ${h} × ${w} ＝ ？ cm²`:'1マス ＝ 1cm²','br-label');
+ svg.innerHTML=html;
+ const msg=$('#brMsg');
+ msg.innerHTML=brRuby(done?
+  `ぴったり！ {外枠|そとわく}の{面積|めんせき}から、オレンジの{面積|めんせき}（${h}×${w}）を{引|ひ}こう。`:
+  'オレンジの{部分|ぶぶん}を{右|みぎ}へ{動|うご}かそう。タップでも{移|うつ}せるよ。');
+ for(const b of document.querySelectorAll('[data-br="square"],[data-br="long"]'))b.setAttribute('aria-pressed',String((b.dataset.br==='long')===!!s.long));
+ const fill=$('#brAreaWork');
+ fill.hidden=!done;
+ if(done){
+  $('#brAreaExpr').textContent=h+' × '+w+' ＝ ';
+  const field=$('#brAreaValue'),reply=$('#brAreaReply');
+  field.value='';reply.textContent='';
+  field.oninput=()=>{
+   const v=field.value.trim().normalize('NFKC');
+   const hit=Number(v)===h*w;
+   reply.innerHTML=!v?'':brRuby(hit?`○　${p.h*p.w} − ${h*w} ＝ ？ cm²`:'たてと よこを もういちど！');
+   resize();
+  };
+ }
+ let drag=null;
+ function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())}
+ function choose(i,x,y){
+  // 同じ形同士のみ交換可能。空いた場所へ向きだけを合わせる。
+  let best=-1,dist=Infinity;
+  for(let j=0;j<dest.length;j++){
+   if((plan.fixed&&j!==i)||(at.includes(j)&&at[i]!==j))continue;
+   const [a,b]=mid(dest[j]),d=Math.hypot(x-a,y-b);
+   if(d<dist){best=j;dist=d}
+  }
+  return best;
+ }
+ function commit(i,j){
+  if(j===at[i])return;
+  at[i]=j;brDrawCuts(q,s,svg);resize();
+ }
+ for(const el of svg.querySelectorAll('[data-cut-piece]')){
+  const i=Number(el.dataset.cutPiece);
+  const toggle=()=>commit(i,at[i]===-1?choose(i,dx,dy):-1);
+  el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle();svg.querySelector('[data-cut-piece="'+i+'"]').focus({preventScroll:true})}};
+  el.oncontextmenu=e=>e.preventDefault();
+  el.onpointerdown=e=>{
+   if(drag||e.button!==0)return;
+   e.preventDefault();el.setPointerCapture(e.pointerId);
+   const t=at[i]<0?src[i]:dest[at[i]];
+   drag={id:e.pointerId,start:point(e),center:mid(t),x:e.clientX,y:e.clientY};
+   el.style.cursor='grabbing';
+  };
+  const moved=e=>Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4;
+  el.onpointermove=e=>{
+   if(!drag||drag.id!==e.pointerId||!moved(e))return;
+   const pos=point(e),x=pos.x-drag.start.x,y=pos.y-drag.start.y;
+   el.setAttribute('transform',`translate(${x} ${y})`);
+   const j=choose(i,x+drag.center[0],y+drag.center[1]);
+   for(const slot of svg.querySelectorAll('[data-slot]'))slot.style.fill=Number(slot.dataset.slot)===j?'#6ccbb2':'';
+  };
+  el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
+   if(!drag||drag.id!==e.pointerId)return;
+   const d=drag,tap=!moved(e);drag=null;
+   el.removeAttribute('transform');el.style.cursor='';
+   for(const slot of svg.querySelectorAll('[data-slot]'))slot.style.fill='';
+   if(e.type!=='pointerup')return;
+   if(tap){toggle();return}
+   const pos=point(e),x=d.center[0]+pos.x-d.start.x,y=d.center[1]+pos.y-d.start.y;
+   const inside=(a,b)=>a>=dx-23&&a<=dx+w*u+23&&b>=dy-23&&b<=dy+h*u+23;
+   if(inside(x,y)||inside(pos.x,pos.y))commit(i,choose(i,x,y));
+   else if(x<ox+p.w*u+12)commit(i,-1);
+  };
+ }
+}
+
+function brTileBoard(q,s,svg){
+ const {b,h,off}=q.params,unit=s.metre?'m':'cm';
+ const u=Math.min(48,284/b,186/h),W=u*b,H=u*h,x=200-W/2,y=135-H/2;
+ const cells=s.tiles??=new Set();
+ const r=off*u;
+ let html=brText(180,23,s.metre?'れんしゅう　1マス＝1m²':'1マス＝1cm²');
+ html+=`<rect x="${x}" y="${y}" width="${W}" height="${H}" fill="#ffe1ce"/>`;
+ const left=[[x,y],[x,y+H],[x+W-r,y+H]];
+ const right=[[x+W-r,y+H],[x+W,y+H],[x+W,y]];
+ html+=brPoly(left,'fill="#c3e2fa"')+(r?brPoly(right,'fill="#a7d5fc"'):'');
+ html+=`<g id="brTileGrid" role="group" aria-label="マスにブロックを置く">`;
+ for(let j=0;j<h;j++)for(let i=0;i<b;i++){
+  const k=j*b+i;
+  html+=`<rect x="${x+i*u}" y="${y+j*u}" width="${u}" height="${u}" data-tile="${k}" fill="transparent" stroke="#749693" stroke-width="1.2" tabindex="0" role="button" aria-label="${j+1}段目、${i+1}列目"/>`;
+ }
+ html+='</g><g id="brTileInk" pointer-events="none"></g>';
+ html+=`<path d="M${x} ${y}l${W-r} ${H}${r?' l'+r+' '+(-H):''}" stroke="#294f61" stroke-width="2.6" fill="none" pointer-events="none"/><rect x="${x}" y="${y}" width="${W}" height="${H}" fill="none" stroke="#234f52" stroke-width="2.6" pointer-events="none"/>`;
+ html+=brText(x/2,140,h+unit)+brText(200,y+H+25,b+unit);
+ svg.innerHTML=html;
+ const grid=$('#brTileGrid'),ink=$('#brTileInk'),msg=$('#brMsg');
+ const buttons=[...grid.children];
+ function refresh(){
+  ink.innerHTML=[...cells].map(k=>{
+   const px=x+(k%b)*u,py=y+Math.floor(k/b)*u;
+   return `<rect x="${px+2}" y="${py+2}" width="${u-4}" height="${u-4}" rx="3" fill="#ffc948" fill-opacity=".77" stroke="#996514"/>`;
+  }).join('');
+  buttons.forEach((el,k)=>el.setAttribute('aria-pressed',String(cells.has(k))));
+  $('#brTileCount').textContent=cells.size+'こ ＝ '+cells.size+unit+'²';
+  const full=cells.size===b*h;
+  msg.innerHTML=brRuby(full?`{長方形|ちょうほうけい}は${b}×${h}＝${cells.size}${unit}²。{三角形|さんかくけい}1つは、その{半分|はんぶん}だよ。`:'マスをタップするか、なぞってブロックを{置|お}こう。');
+  if(s.metre)msg.innerHTML+='<br>'+brRuby('{問題|もんだい}に{戻|もど}るときはcm²を{選|えら}ぼう。');
+  resize();
+ }
+ let drag;
+ function trace(e){
+  const t=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  const a=(t.x-x)/u,c=(t.y-y)/u;
+  const da=a-drag.a,dc=c-drag.c,n=Math.max(1,Math.ceil(Math.max(Math.abs(da),Math.abs(dc))*3));
+  const before=cells.size;
+  for(let i=1;i<=n;i++){
+   const col=Math.floor(drag.a+da*i/n),row=Math.floor(drag.c+dc*i/n);
+   if(col>=0&&col<b&&row>=0&&row<h)cells[drag.erase?'delete':'add'](row*b+col);
+  }
+  drag.a=a;drag.c=c;
+  if(cells.size!==before)refresh();
+ }
+ grid.onpointerdown=e=>{
+  if(drag||e.button!==0||e.target.dataset.tile==null)return;
+  e.preventDefault();grid.setPointerCapture(e.pointerId);
+  const k=Number(e.target.dataset.tile);
+  drag={id:e.pointerId,erase:cells.has(k),a:k%b+.5,c:Math.floor(k/b)+.5};trace(e);
+ };
+ grid.onpointermove=e=>{if(drag?.id===e.pointerId)trace(e)};
+ grid.onpointerup=grid.onpointercancel=grid.onlostpointercapture=e=>{
+  if(drag?.id!==e.pointerId)return;
+  if(e.type==='pointerup')trace(e);
+  drag=null;
+ };
+ grid.onkeydown=e=>{
+  if(e.key==='Enter'||e.key===' '){
+   e.preventDefault();const k=Number(e.target.dataset.tile);cells[cells.has(k)?'delete':'add'](k);refresh();
+  }
+ };
+ refresh();
+}
+
+function brTwin(p){return p.lab==='times'&&p.kind==='tri'&&p.big===2*p.small}
+function brTwinBoard(q,s,svg){
+ const p=q.params,state=s.twin??={left:.4,right:.3,x:0};
+ const lx=24,rx=160,b=88,mid=rx+b,y=216,top=y-Math.sqrt(3)*b,span=rx-lx;
+ const handle=(name,color)=>`<g id="tip${name}" data-grip="${name}" tabindex="0" role="button" aria-label="${name==='left'?'左':'右'}の頂点を動かす"><circle r="25" fill="transparent"/><circle r="10" fill="${color}" stroke="white" stroke-width="2"/><path d="M-3 -4l-4 4 4 4M3 -4l4 4-4 4" fill="none" stroke="white" stroke-width="1.8"/></g>`;
+ svg.innerHTML=`<path d="M12 ${top}H348M12 ${y}H348" stroke="#759990" stroke-dasharray="5 4" fill="none"/>
+ <path d="M${lx+b} ${top}V${y}M${mid} ${top}V${y}" stroke="#9aafa8" stroke-dasharray="4 4"/>
+ <polygon id="brTwinRight" fill="#cce7f9" fill-opacity=".7" stroke="#246d99" stroke-width="3"/>
+ <path id="brTwinSplit" stroke="#226d8b" stroke-width="2.5" stroke-dasharray="6 4" fill="none"/>
+ <polygon id="brTwinHome" fill="none" stroke="#cf8a61" stroke-dasharray="4 4"/>
+ <polygon id="brTwinLeft" data-grip="body" role="button" tabindex="0" aria-label="左の三角形を重ねる" fill="#ffae65" fill-opacity=".65" stroke="#bf5428" stroke-width="3"/>
+ <path id="brTwinCorner" stroke="#a94315" stroke-width="2" fill="none" pointer-events="none"/>
+ ${brText(lx+b/2,245,p.small+'cm')}${brText(mid,245,p.big+'cm')}
+ <text id="leftCaption" x="68" y="25" text-anchor="middle" class="br-label"></text>
+ <text id="rightCaption" x="248" y="25" text-anchor="middle" class="br-label"></text>
+ ${handle('right','#1c689f')}${handle('left','#ba491a')}`;
+ const el=id=>svg.querySelector('#'+id);
+ function paint(){
+  const a=lx+state.left*b,c=rx+state.right*2*b,leftOK=state.left===1,rightOK=state.right===.5,joined=state.x===span;
+  el('brTwinRight').setAttribute('points',`${rx},${y} ${rx+2*b},${y} ${c},${top}`);
+  el('brTwinSplit').setAttribute('d',s.place||rightOK?`M${c} ${top}L${mid} ${y}`:'');
+  const pts=`${lx},${y} ${lx+b},${y} ${a},${top}`;
+  el('brTwinHome').setAttribute('points',pts);el('brTwinLeft').setAttribute('points',pts);
+  el('brTwinLeft').setAttribute('transform',`translate(${state.x} 0)`);
+  el('brTwinCorner').setAttribute('d',leftOK?`M${lx+b+state.x-14} ${y}v-14h14`:'');
+  el('tipleft').setAttribute('transform',`translate(${a+state.x} ${top})`);
+  el('tipright').setAttribute('transform',`translate(${c} ${top})`);
+  el('tipleft').style.display=joined?'none':'';
+  el('leftCaption').textContent=leftOK?'ちょっかく':'みぎへ →';
+  el('rightCaption').textContent=rightOK?'せいさんかくけい':'まんなかへ';
+  const text=joined&&leftOK&&rightOK?'ぴったり！ {右|みぎ}の{中|なか}に、{左|ひだり}の{三角形|さんかくけい}はいくつ{入|はい}るかな？':
+   joined?'オレンジを{左|ひだり}に{戻|もど}して、{頂点|ちょうてん}を{動|うご}かそう。':
+   leftOK&&rightOK?'{左|ひだり}の{三角形|さんかくけい}を{右|みぎ}に{重|かさ}ねよう。':
+   !rightOK?'{青|あお}い{点|てん}を{真|ま}ん{中|なか}へ。3つの{辺|へん}を{同|おな}じ{長|なが}さにしよう。':
+   '{右|みぎ}は{正三角形|せいさんかくけい}！ オレンジの{点|てん}を{右端|みぎはし}の{真上|まうえ}へ。';
+  const m=$('#brMsg');if(m.dataset.twin!==text){m.innerHTML=brRuby(text);m.dataset.twin=text;resize()}
+ }
+ let drag;
+ const local=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse()).x;
+ function move(key,v){
+  if(key==='body')state.x=Math.max(0,Math.min(span,v));
+  else state[key]=Math.max(0,Math.min(1,v));
+  paint();
+ }
+ function finish(key,tap){
+  if(key==='body')state.x=tap?(state.x===span?0:span):state.x>span*.65?span:0;
+  else{
+   const goal=key==='right' ? 0.5 : 1;
+   if(tap||Math.abs(state[key]-goal)*(key==='right'?2*b:b)<23)state[key]=goal;
+  }
+  paint();
+ }
+ for(const g of svg.querySelectorAll('[data-grip]')){
+  const key=g.dataset.grip,scale=key==='body'?1:key==='right'?2*b:b;
+  g.onpointerdown=e=>{
+   if(drag||e.button!==0)return;
+   e.preventDefault();g.setPointerCapture(e.pointerId);
+   drag={id:e.pointerId,x:local(e),v:key==='body'?state.x:state[key]};
+  };
+  g.onpointermove=e=>{
+   if(drag?.id===e.pointerId&&Math.abs(local(e)-drag.x)>3)move(key,drag.v+(local(e)-drag.x)/scale);
+  };
+  g.onpointerup=g.onpointercancel=g.onlostpointercapture=e=>{
+   if(drag?.id!==e.pointerId)return;
+   const d=drag;drag=null;
+   if(e.type!=='pointerup'){move(key,d.v);return}
+   const dx=local(e)-d.x;move(key,d.v+dx/scale);finish(key,Math.abs(dx)<=3);
+  };
+  g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();finish(key,true)}};
+ }
+ paint();
+}
+
 function bridgeDraw(q){
  const p=q.params,lab=p.lab,s=bridgeState(q),svg=$('#brBoard');if(!svg)return;let h='';let msg='';
+ if(lab==='turn'||lab==='straight'){
+  const half=lab==='straight',demo=s.degrees!=null;
+  $('#brExample').hidden=!demo;
+  $('#brPlay').innerHTML=brRuby(s.playing?'Ⅱ とめる':demo&&s.degrees<(half?180:360)?'▶ つづき':half?'▶ {半周|はんしゅう}を{見|み}る':'▶ 1{周|しゅう}を{見|み}る');
+  $('#brPlay').setAttribute('aria-pressed',String(!!s.playing));
+  if(half){
+   $('#brRange').closest('label').hidden=demo;
+   $('#bridgeLab [data-br="reset"]').parentElement.hidden=demo;
+  }else document.querySelector('[data-br-n]').parentElement.hidden=demo;
+  if(demo){(half?drawHalfTurn:drawTurnLesson)(svg,s);return}
+ }
  if(lab==='turn'){
   const cx=180,cy=140,r=110,n=s.n;
-  for(let i=0;i<n;i++)h+=brArc(cx,cy,r,90-360*i/n,90-360*(i+1)/n,i===0?'#f6c9b8':(i%2?'#eef4f1':'#f8f6ee'));
+  document.querySelectorAll('[data-br-n]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.brN)===n)));
+  for(let i=0;i<n;i++)h+=brArc(cx,cy,r,90-360*i/n,90-360*(i+1)/n,i%2?'#e0eee8':'#faf6e9');
   h+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#2f5d50" stroke-width="2.5"/>`;
+  const end=90-p.minute*6,theta=end*Math.PI/180;
+  h+=brArc(cx,cy,82,90,end,'#ffd6aa');
+  for(let i=0;i<n;i++){const a=(90-360*i/n)*Math.PI/180;h+=`<line x1="${cx}" y1="${cy}" x2="${cx+82*Math.cos(a)}" y2="${cy-82*Math.sin(a)}" stroke="#859f97" stroke-dasharray="4 3"/>`}
+  h+=`<line x1="${cx}" y1="${cy}" x2="${cx+82*Math.cos(theta)}" y2="${cy-82*Math.sin(theta)}" stroke="#c24e24" stroke-width="5"/>`;
   for(let k=1;k<=12;k++){const a=(90-30*k)*Math.PI/180;h+=brText(cx+(r-14)*Math.cos(a),cy-(r-14)*Math.sin(a)+5,k,'br-small')}
-  h+=`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-r+6}" stroke="#2f5d50" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="#2f5d50"/>`;
-  msg=`${n}${brRuby('{等分|とうぶん}')}：1つ${brRuby('{分|ぶん}')}は 360÷${n}＝${360/n}°`;
+  h+=`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-r+28}" stroke="#2f5d50" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="#2f5d50"/>`;
+  for(let i=0;i<60;i++){
+   const a=i*Math.PI/30,x=Math.sin(a),y=-Math.cos(a),r0=i%5?106:103;
+   h+=`<line x1="${cx+r0*x}" y1="${cy+r0*y}" x2="${cx+r*x}" y2="${cy+r*y}" stroke="#335b52" stroke-width="${i%5?1:2}" />`;
+  }
+  msg=brRuby('1{分|ぷん}につき6°。')+brRuby(`${n}{等分|とうぶん}すると、1つ{分|ぶん}は${60/n}{分|${60/n%10===0?'ぷん':'ふん'}}。`);
  }else if(lab==='straight'){
-  const cx=180,cy=200,ang=s.t?Math.round(25+130*s.t/100):p.red;
-  h+=brArc(cx,cy,70,0,ang,'#f6c9b8')+brArc(cx,cy,52,ang,180,'#cfe0f5');
+  const cx=180,cy=199,ang=s.t||p.red;
+  h+=brText(180,28,'180°')+'<path d="M38 199 A142 142 0 0 1 322 199" stroke="#476d61" fill="none" stroke-width="2.5"/>';
+  h+='<path d="M38 199l-5 -13h10Z M322 199l-5 -13h10Z" fill="#476d61"/>';
+  h+=brArc(cx,cy,123,0,ang,'#f6c9b8')+brArc(cx,cy,123,ang,180,'#cfe0f5');
   h+=`<line x1="20" y1="${cy}" x2="340" y2="${cy}" stroke="#2f5d50" stroke-width="3"/>`;
-  const rx=cx+150*Math.cos(ang*Math.PI/180),ry=cy-150*Math.sin(ang*Math.PI/180);
+  const rx=cx+128*Math.cos(ang*Math.PI/180),ry=cy-128*Math.sin(ang*Math.PI/180);
   h+=`<line x1="${cx}" y1="${cy}" x2="${rx.toFixed(1)}" y2="${ry.toFixed(1)}" stroke="#2f5d50" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="4" fill="#2f5d50"/>`;
   const m1=ang/2,m2=(ang+180)/2;
-  h+=brText(cx+92*Math.cos(m1*Math.PI/180),cy-92*Math.sin(m1*Math.PI/180),s.t?'赤':p.red+'°','br-label br-red');
-  h+=brText(cx+74*Math.cos(m2*Math.PI/180),cy-74*Math.sin(m2*Math.PI/180),s.t?'青':'?','br-label br-blue');
+  h+=brText(cx+92*Math.cos(m1*Math.PI/180),cy-92*Math.sin(m1*Math.PI/180)+5,s.t?'赤':p.red+'°','br-label br-red');
+  h+=brText(cx+94*Math.cos(m2*Math.PI/180),cy-94*Math.sin(m2*Math.PI/180)+5,s.t?'青':'?','br-label br-blue');
+  h+=brText(180,247,s.t?'あか ＋ あお ＝ 180°':p.red+'° ＋ ？ ＝ 180°');
   msg=`${brRuby('{赤|あか}')}＋${brRuby('{青|あお}')}＝${brRuby('{一直線|いっちょくせん}')}＝180°`;
  }else if(lab==='tri_sum'){
   const [A,B]=p.angles,L=230,ta=Math.tan(A*Math.PI/180),tb=Math.tan(B*Math.PI/180);
   let px,py;if(A===90){px=0;py=L*tb}else if(B===90){px=L;py=L*ta}else{px=L*tb/(ta+tb);py=px*ta}
-  const sc=Math.min(1,150/py),x0=180-L*sc/2,y0=170,P=[[x0,y0],[x0+L*sc,y0],[x0+px*sc,y0-py*sc]];
+  const sc=Math.min(1,125/py),x0=180-L*sc/2,y0=170,P=[[x0,y0],[x0+L*sc,y0],[x0+px*sc,y0-py*sc]];
   h+=brPoly(P,'fill="#eef4f1" stroke="#2f5d50" stroke-width="2.5"');
   const ang=(a,b)=>Math.atan2(-(b[1]-a[1]),b[0]-a[0])*180/Math.PI;
   const wedge=(v,a1,a2,c)=>{let lo=Math.min(a1,a2),hi=Math.max(a1,a2);if(hi-lo>180){[lo,hi]=[hi,lo+360]}return brArc(v[0],v[1],26,lo,hi,c)};
   h+=wedge(P[0],ang(P[0],P[1]),ang(P[0],P[2]),BR_COLORS[0])+wedge(P[1],ang(P[1],P[2]),ang(P[1],P[0]),BR_COLORS[1])+wedge(P[2],ang(P[2],P[0]),ang(P[2],P[1]),BR_COLORS[2]);
-  h+=brText(P[0][0]+44,P[0][1]-8,brPlain(p.labels[0]))+brText(P[1][0]-40,P[1][1]-8,p.labels[1])+brText(P[2][0],P[2][1]-10,p.labels[2]);
+  h+=brText(P[0][0],P[0][1]+22,brPlain(p.labels[0]))+brText(P[1][0],P[1][1]+22,p.labels[1])+brText(P[2][0],P[2][1]-12,p.labels[2]);
+  if(p.equal){
+   for(const [x,y] of P.slice(0,2)){
+    const mx=(x+P[2][0])/2,my=(y+P[2][1])/2,dx=P[2][0]-x,dy=P[2][1]-y,r=9/Math.hypot(dx,dy);
+    h+=`<line x1="${mx-dy*r}" y1="${my+dx*r}" x2="${mx+dy*r}" y2="${my-dx*r}" stroke="#2f5d50" stroke-width="3"/>`;
+   }
+  }
   if(s.gather){const cx=180,cy=262,[a,b,c]=p.angles;h+=`<line x1="60" y1="${cy}" x2="300" y2="${cy}" stroke="#2f5d50" stroke-width="2"/>`+brArc(cx,cy,48,180,180-a,BR_COLORS[0])+brArc(cx,cy,48,180-a,b,BR_COLORS[2])+brArc(cx,cy,48,b,0,BR_COLORS[1]);msg=`3つの${brRuby('{角|かく}')}が、ぴったり${brRuby('{一直線|いっちょくせん}')}（180°）にならんだ！`}
   else msg=`${brRuby('{色|いろ}')}のついた3つの${brRuby('{角|かく}')}を、1か${brRuby('{所|しょ}')}に${brRuby('{集|あつ}')}めてみよう。`;
  }else if(lab==='poly_sum'){
-  const n=p.sides,cx=180,cy=140,r=110,P=Array.from({length:n},(_,i)=>{const a=(90+360*i/n+(n%2?0:180/n))*Math.PI/180;return [cx+r*Math.cos(a),cy-r*Math.sin(a)]});
+  const n=p.sides,cx=180,cy=140,r=n===4?126:110,P=Array.from({length:n},(_,i)=>{const a=(90+360*i/n+(n%2?0:180/n))*Math.PI/180;return [cx+r*Math.cos(a),cy-r*Math.sin(a)]});
   if(s.diag)for(let i=1;i<n-1;i++)h+=brPoly([P[0],P[i],P[i+1]],`fill="${['#eef4f1','#f8efe0','#e8eff8','#f6e4ea'][(i-1)%4]}" stroke="none"`);
   h+=brPoly(P,`fill="${s.diag?'none':'#eef4f1'}" stroke="#2f5d50" stroke-width="2.5"`);
   if(s.diag){for(let i=2;i<n-1;i++)h+=`<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[i][0]}" y2="${P[i][1]}" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="6 4"/>`;msg=`${brRuby('{三角形|さんかくけい}')}が ${n-2}こ できた。${brRuby('{三角形|さんかくけい}')}1つの${brRuby('{角|かく}')}の${brRuby('{和|わ}')}は180°。`}
   else msg=`${brRuby('{頂点|ちょうてん}')}は${n}こ。1つの${brRuby('{頂点|ちょうてん}')}から${brRuby('{対角線|たいかくせん}')}を${brRuby('{引|ひ}')}いてみよう。`;
-  h+=`<circle cx="${P[0][0]}" cy="${P[0][1]}" r="6" fill="#c0392b"/>`;
+  if(n===4){
+   h+='<text x="155" y="19" text-anchor="middle" class="br-small">ちょっかく</text>'+brText(cx,39,'直角 ＝ 90°','br-label br-red');
+   for(const [x,y] of P){
+    const dx=Math.sign(cx-x),dy=Math.sign(cy-y);
+    h+=`<path class="br-right-angle" d="M${x+dx*19} ${y}v${dy*19}h${-dx*19}" stroke="#b53923" fill="none" stroke-width="3"/>`;
+    h+=brText(x+dx*47,y+dy*17+5,'90°','br-label br-red');
+   }
+   msg=s.diag?brRuby('{三角形|さんかくけい}2つに{分|わ}けても、{角|かく}の{和|わ}は{同|おな}じだよ。'):brRuby('{直角|ちょっかく}は90°。{赤|あか}い{印|しるし}を{数|かぞ}えよう。');
+  }else h+=`<circle cx="${P[0][0]}" cy="${P[0][1]}" r="6" fill="#c0392b"/>`;
  }else if(lab==='congruent'){
-  const U=17,base=p.base,cen=pts=>[pts.reduce((t,v)=>t+v[0],0)/pts.length,pts.reduce((t,v)=>t+v[1],0)/pts.length];
+  if(p.lengths){
+   const marks=['●','▲','■'],P=[[-45,60],[45,60],[-45,-60]],r=p.turn*Math.PI/2;
+   for(const side of [0,1]){
+    const cx=side?267:93,cy=137;
+    const pts=P.map(([x,y])=>side?[cx-x*Math.cos(r)-y*Math.sin(r),cy-x*Math.sin(r)+y*Math.cos(r)]:[cx+x,cy+y]);
+    h+=brPoly(pts,'fill="#e1f2f1" stroke="#215d55" stroke-width="3"');
+    pts.forEach(([x,y],i)=>{
+     const [u,v]=pts[(i+1)%3],hot=side&&s.mark&&i!==(p.match+2)%3;
+     h+=brText(x+Math.sign(x-cx)*12,y+Math.sign(y-cy)*14+6,marks[i],hot?'br-label br-red':'br-label');
+     if(!side||i===p.match)h+=brText((x+u)/2+(side?0:[0,20,-17][i]),(y+v)/2+(side?5:[24,-5,5][i]),side?'？':p.lengths[i]+'cm',side?'br-label br-red':'br-label');
+    });
+   }
+   msg=brRuby('？の{両|りょう}はしの{印|しるし}は、どれとどれかな？');
+  }else{
+  const U=16,base=p.base,cen=pts=>[pts.reduce((t,v)=>t+v[0],0)/pts.length,pts.reduce((t,v)=>t+v[1],0)/pts.length];
   const tf=(pts,kind)=>{let out=pts.map(v=>[...v]);if(kind==='big')out=out.map(([x,y])=>[x*1.3,y*1.3]);if(kind==='other')out=out.map(([x,y],i)=>i===out.length-1?[x+1.2,y+.6]:[x,y]);if(kind==='flip'||kind==='rot180flip')out=out.map(([x,y])=>[-x,y]);if(kind==='rot90')out=out.map(([x,y])=>[-y,x]);if(kind==='rot180flip')out=out.map(([x,y])=>[-x,-y]);return out};
   const place=(pts,c)=>{const m=cen(pts);return pts.map(([x,y])=>[c[0]+(x-m[0])*U,c[1]-(y-m[1])*U])};
-  const slots={A:[65,205],B:[180,205],C:[295,205]};
-  h+=brText(180,22,'もと','br-label')+brPoly(place(base,[180,75]),'fill="#cfe0f5" stroke="#2f5d50" stroke-width="2.5"');
-  for(const k of ['A','B','C']){h+=brPoly(place(tf(base,p.kinds[k]),slots[k]),`fill="#eef4f1" stroke="#2f5d50" stroke-width="2"`)+brText(slots[k][0],272,k,'br-label')}
-  if(s.sel){let o=base.map(v=>[...v]);if(s.flip)o=o.map(([x,y])=>[-x,y]);for(let i=0;i<s.rot;i++)o=o.map(([x,y])=>[-y,x]);h+=brPoly(place(o,slots[s.sel]),'fill="rgba(61,133,198,.35)" stroke="#3d85c6" stroke-width="2" stroke-dasharray="5 3"');msg=`「もと」を${s.sel}に${brRuby('{重|かさ}')}ねたよ。${brRuby('{回|まわ}')}す・${brRuby('{裏返|うらがえ}')}すで、ぴったり${brRuby('{重|かさ}')}なるか${brRuby('{見|み}')}てみよう。`}
-  else msg=`「もと」を、A・B・Cのどれかに${brRuby('{重|かさ}')}ねてみよう。`;
+  const slots={A:brTargets[0],B:brTargets[1],C:brTargets[2]};
+  h+=brText(180,22,'もと','br-label')+brPoly(place(base,[180,80]),'fill="#eff6fa" stroke="#91aec6" stroke-dasharray="4 4"');
+  for(const k of ['A','B','C'])h+=brPoly(place(tf(base,p.kinds[k]),slots[k]),'fill="#eef4f1" stroke="#2f5d50" stroke-width="2.5"')+brText(slots[k][0],272,k,'br-label');
+  h+=`<g id="brPiece" role="button" tabindex="0" aria-label="もとの三角形。矢印で移動、Enterで回転、Fで裏返す"><circle r="32" fill="transparent"/>${brPoly(place(base,[0,0]),'fill="#3a99ee" fill-opacity=".52" stroke="#135d9a" stroke-width="3" stroke-linejoin="round"')}</g>`;
+  msg=brRuby('A・B・Cのどれとぴったり{重|かさ}なるかな？');
+  }
  }else if(lab==='grid'){
-  const U=Math.min(56,300/p.w,180/p.h),ox=180-p.w*U/2,oy=20,X=x=>ox+x*U,Y=y=>oy+y*U;
+  if(!s.box&&!s.cut){brDrawCuts(q,s,svg);return}
+  $('#brAreaWork').hidden=true;
+  for(const b of document.querySelectorAll('[data-br="square"],[data-br="long"]'))b.setAttribute('aria-pressed','false');
+  const U=Math.min(56,300/p.w,240/(p.h+1)),ox=180-p.w*U/2,oy=20,X=x=>ox+x*U,Y=y=>oy+y*U;
   for(let i=0;i<=p.w;i++)h+=`<line x1="${X(i)}" y1="${Y(0)}" x2="${X(i)}" y2="${Y(p.h)}" stroke="#d6e2dc"/>`;
   for(let j=0;j<=p.h;j++)h+=`<line x1="${X(0)}" y1="${Y(j)}" x2="${X(p.w)}" y2="${Y(j)}" stroke="#d6e2dc"/>`;
   if(s.cut)for(const c of p.cuts)h+=brPoly(c.map(([x,y])=>[X(x),Y(y)]),'fill="rgba(224,122,95,.35)" stroke="#e07a5f" stroke-width="1.5"');
   h+=brPoly(p.poly.map(([x,y])=>[X(x),Y(y)]),'fill="rgba(61,133,198,.25)" stroke="#2f5d50" stroke-width="3"');
   if(s.box){const [a,b,c,d]=p.box;h+=`<rect x="${X(a)}" y="${Y(b)}" width="${(c-a)*U}" height="${(d-b)*U}" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="7 4"/>`}
   h+=`<rect x="${X(0)}" y="${Y(p.h)+14}" width="${U}" height="${U}" fill="#f8efe0" stroke="#d6a55a"/>`+brText(X(1)+50,Y(p.h)+14+U/2+5,`1マス＝1cm²`,'br-small');
-  msg=s.cut?`${brRuby('{色|いろ}')}をぬった${brRuby('{部分|ぶぶん}')}は、いらない${brRuby('{部分|ぶぶん}')}。${brRuby('{囲|かこ}')}んだ${brRuby('{長方形|ちょうほうけい}')}から${brRuby('{引|ひ}')}こう。`:s.box?`まわりを${brRuby('{長方形|ちょうほうけい}')}で${brRuby('{囲|かこ}')}んだよ。`:`ななめの${brRuby('{辺|へん}')}は1cmではないよ。`;
+  msg=s.cut?`${brRuby('{色|いろ}')}をぬった${brRuby('{部分|ぶぶん}')}は、いらない${brRuby('{部分|ぶぶん}')}。${brRuby('{囲|かこ}')}んだ${brRuby('{長方形|ちょうほうけい}')}から${brRuby('{引|ひ}')}こう。`:s.box?`まわりを${brRuby('{長方形|ちょうほうけい}')}で${brRuby('{囲|かこ}')}んだよ。`:p.poly.length===6?brRuby('{青|あお}いマスを{数|かぞ}えよう。'):`ななめの${brRuby('{辺|へん}')}は1cmではないよ。`;
  }else if(lab==='rect'){
-  const U=Math.min(36,300/p.b,190/p.a),ox=180-p.b*U/2,oy=30;
+  const U=Math.min(36,222/p.b,190/p.a),ox=208-p.b*U/2,oy=30;
   for(let j=0;j<s.rows;j++)for(let i=0;i<p.b;i++)h+=`<rect x="${ox+i*U+1.5}" y="${oy+(p.a-1-j)*U+1.5}" width="${U-3}" height="${U-3}" rx="3" fill="${j%2?'#cfe0f5':'#f8efe0'}" stroke="#9db8ad"/>`;
   h+=`<rect x="${ox}" y="${oy}" width="${p.b*U}" height="${p.a*U}" fill="none" stroke="#2f5d50" stroke-width="3"/>`;
-  h+=brText(180,oy+p.a*U+24,`よこ ${p.b}cm`)+`<text x="${ox-10}" y="${oy+p.a*U/2+5}" class="br-label" text-anchor="end">たて ${p.a}cm</text>`;
+  h+=brText(208,oy+p.a*U+24,`よこ ${p.b}cm`)+`<text x="${ox-10}" y="${oy+p.a*U/2+5}" class="br-label" text-anchor="end">たて ${p.a}cm</text>`;
   msg=s.rows?`1だんに ${p.b}こ。いま ${s.rows}だん（${brRuby('{全部|ぜんぶ}')}で ${p.a}だん）。`:`1cm²のマスを、1だんずつならべてみよう。`;
  }else if(lab==='tri_half'){
+  $('#brTileCount').hidden=!s.tiling;
+  $('#bridgeLab [data-br="clearTiles"]').hidden=!s.tiling;
+  $('#bridgeLab [data-br="tiles"]').setAttribute('aria-pressed',String(!!s.tiling&&!s.metre));
+  $('#bridgeLab [data-br="metre"]').setAttribute('aria-pressed',String(!!s.tiling&&!!s.metre));
+  if(s.tiling){brTileBoard(q,s,svg);return}
   const sc=Math.min(26,250/(p.b+(s.copy?p.off:0)+.01),150/p.h),total=(s.copy?p.b+p.off:p.b)*sc,ox=180-total/2,oy=200;
   const A=[ox,oy],B=[ox+p.b*sc,oy],C=[ox+p.off*sc,oy-p.h*sc];
   if(s.copy){const D=[C[0]+p.b*sc,C[1]];h+=brPoly([B,D,C],'fill="rgba(224,122,95,.25)" stroke="#e07a5f" stroke-width="2" stroke-dasharray="6 4"');msg=`${brRuby('{同|おな}')}じ${brRuby('{三角形|さんかくけい}')}2つで${brRuby('{平行四辺形|へいこうしへんけい}')}。${brRuby('{三角形|さんかくけい}')}はその${brRuby('{半分|はんぶん}')}。`}
   h+=brPoly([A,B,C],'fill="#cfe0f5" stroke="#2f5d50" stroke-width="2.5"');
-  if(s.hline||!p.side){h+=`<line x1="${C[0]}" y1="${C[1]}" x2="${C[0]}" y2="${oy}" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="6 4"/><rect x="${C[0]}" y="${oy-12}" width="12" height="12" fill="none" stroke="#c0392b"/>`;h+=`<text x="${C[0]+8}" y="${(C[1]+oy)/2}" class="br-label br-red">高さ ${p.h}cm</text>`;if(!s.copy)msg=`${brRuby('{高|たか}')}さは、${brRuby('{底辺|ていへん}')}に${brRuby('{垂直|すいちょく}')}な${brRuby('{長|なが}')}さ。`}
+  if(s.hline||!p.side||s.copy){h+=`<line x1="${C[0]}" y1="${C[1]}" x2="${C[0]}" y2="${oy}" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="6 4"/><rect x="${C[0]}" y="${oy-12}" width="12" height="12" fill="none" stroke="#c0392b"/>`;h+=`<text x="${C[0]+8}" y="${(C[1]+oy)/2}" class="br-label br-red">高さ ${p.h}cm</text>`;if(!s.copy)msg=`${brRuby('{高|たか}')}さは、${brRuby('{底辺|ていへん}')}に${brRuby('{垂直|すいちょく}')}な${brRuby('{長|なが}')}さ。`}
   h+=brText((A[0]+B[0])/2,oy+24,`底辺 ${p.b}cm`);
   if(p.side)h+=`<text x="${(A[0]+C[0])/2-8}" y="${(A[1]+C[1])/2}" class="br-label" text-anchor="end">${p.side}cm</text>`;
   if(!msg)msg=`ななめの${brRuby('{辺|へん}')}は、${brRuby('{高|たか}')}さではないよ。`;
@@ -4957,17 +5713,20 @@ function bridgeDraw(q){
   h+=brPoly([F,B,C,D],'fill="#cfe0f5" stroke="#2f5d50" stroke-width="2.5"');
   const dx=t*p.b*sc;h+=brPoly([[A[0]+dx,A[1]],[F[0]+dx,F[1]],[D[0]+dx,D[1]]],'fill="#f6c9b8" stroke="#e07a5f" stroke-width="2.5"');
   h+=`<line x1="${D[0]}" y1="${D[1]}" x2="${F[0]}" y2="${F[1]}" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 4"/>`;
-  h+=brText((A[0]+B[0])/2,oy+24,`底辺 ${p.b}cm`)+`<text x="${D[0]+6}" y="${(D[1]+oy)/2}" class="br-label br-red">高さ ${p.h}cm</text>`;
-  if(t<.02)h+=`<text x="${(A[0]+D[0])/2-6}" y="${(A[1]+D[1])/2}" class="br-label" text-anchor="end">${p.side}cm</text>`;
+  const sideX=(A[0]+D[0])/2+dx-6,sideY=(A[1]+D[1])/2;
+  const heightY=sideX>D[0]-2&&sideX<D[0]+130?D[1]-12:sideY;
+  h+=brText((A[0]+B[0])/2+t*p.off*sc,oy+24,`底辺 ${p.b}cm`)+`<text id="brHeight" x="${D[0]+6}" y="${heightY}" class="br-label br-red">高さ ${p.h}cm</text>`;
+  h+=`<text id="brSide" x="${sideX}" y="${sideY}" class="br-label" text-anchor="end">${p.side}cm</text>`;
   msg=t>.98?`${brRuby('{長方形|ちょうほうけい}')}になった！ ${brRuby('{広|ひろ}')}さは${brRuby('{変|か}')}わらないよ。`:`${brRuby('{左|ひだり}')}はしの${brRuby('{三角形|さんかくけい}')}を、${brRuby('{右|みぎ}')}へ${brRuby('{移|うつ}')}してみよう。`;
  }else if(lab==='cubes'){
-  const U=Math.min(28,190/(p.b+p.a*.6)),ox=130-(p.b*U)/2,oy=240,dx=U*.55,dy=U*.4;
+  const U=Math.min(32,190/(p.b+p.a*.6)),ox=130-(p.b*U)/2,oy=170+p.c*U/2,dx=U*.55,dy=U*.4;
   const cube=(x,y,z)=>{const X=ox+x*U+y*dx,Y=oy-z*U-y*dy;return `<polygon points="${X},${Y} ${X+U},${Y} ${X+U},${Y-U} ${X},${Y-U}" fill="#cfe0f5" stroke="#2f5d50"/><polygon points="${X},${Y-U} ${X+U},${Y-U} ${X+U+dx},${Y-U-dy} ${X+dx},${Y-U-dy}" fill="#eef4f1" stroke="#2f5d50"/><polygon points="${X+U},${Y} ${X+U+dx},${Y-dy} ${X+U+dx},${Y-U-dy} ${X+U},${Y-U}" fill="#a9c6e8" stroke="#2f5d50"/>`};
   for(let z=0;z<s.layers;z++)for(let y=p.a-1;y>=0;y--)for(let x=0;x<p.b;x++)h+=cube(x,y,z);
-  const gx=270,gy=70,G=Math.min(18,70/p.b);h+=brText(gx+p.b*G/2,gy-12,'上から見た1だん','br-small');
+  const gx=253,gy=70,G=Math.min(18,70/p.b);h+=brText(284,gy-12,'うえから','br-small');
   for(let y=0;y<p.a;y++)for(let x=0;x<p.b;x++)h+=`<rect x="${gx+x*G}" y="${gy+y*G}" width="${G}" height="${G}" fill="#f8efe0" stroke="#d6a55a"/>`;
   msg=`いま ${s.layers}だん（${brRuby('{全部|ぜんぶ}')}で ${p.c}だん）。${brRuby('{見|み}')}えない${brRuby('{後|うし}')}ろや${brRuby('{下|した}')}にも${brRuby('{積|つ}')}み${brRuby('{木|き}')}があるよ。`;
  }else if(lab==='times'){
+  if(brTwin(p)){brTwinBoard(q,s,svg);return}
   const k=p.big/p.small;
   if(p.kind==='bar'){const U=Math.min(24,300/p.big),ox=180-p.big*U/2;
    h+=`<rect x="${ox}" y="70" width="${p.small*U}" height="22" rx="4" fill="#f6c9b8" stroke="#e07a5f"/>`+`<text x="${ox}" y="60" class="br-small">${p.small}cm</text>`;
@@ -4984,44 +5743,90 @@ function bridgeDraw(q){
    if(s.place){for(let i=0;i<k;i++)h+=brPoly([[rx+i*p.small*U,y0],[rx+(i+1)*p.small*U,y0],apex],`fill="${i%2?'rgba(129,178,154,.45)':'rgba(224,122,95,.35)'}" stroke="#e07a5f" stroke-width="1.5"`)}
    h+=brText(rx+p.big*U/2,y0+22,`${p.big}cm`,'br-small')+`<line x1="20" y1="${y0-H}" x2="340" y2="${y0-H}" stroke="#9db8ad" stroke-dasharray="4 4"/>`;
   }
-  msg=p.kind==='tri'?(s.place?`${brRuby('{左|ひだり}')}と${brRuby('{底辺|ていへん}')}も${brRuby('{高|たか}')}さも${brRuby('{同|おな}')}じ${brRuby('{三角形|さんかくけい}')}に${brRuby('{分|わ}')}けたよ。`:`${brRuby('{高|たか}')}さは${brRuby('{同|おな}')}じ（${brRuby('{点線|てんせん}')}）。`):`${brRuby('{左|ひだり}')}を、${brRuby('{右|みぎ}')}にならべてみよう。`;
+  msg=p.kind==='tri'?(s.place?`${brRuby('{左|ひだり}')}と${brRuby('{底辺|ていへん}')}も${brRuby('{高|たか}')}さも${brRuby('{同|おな}')}じ${brRuby('{三角形|さんかくけい}')}に${brRuby('{分|わ}')}けたよ。`:`${brRuby('{高|たか}')}さは${brRuby('{同|おな}')}じ（${brRuby('{点線|てんせん}')}）。`):p.kind==='bar'?'みじかい ぼうを したにならべよう。':`${brRuby('{左|ひだり}')}を、${brRuby('{右|みぎ}')}にならべてみよう。`;
  }
- svg.innerHTML=h;const m=$('#brMsg');if(m)m.innerHTML=msg;
+ svg.innerHTML=h;if(lab==='congruent'&&p.base)bindBridgePiece(svg,s);const m=$('#brMsg');if(m)m.innerHTML=msg;
+}
+function bridgeReading(q){
+ const step=bridgeState(q).step;
+ if(q.params.lab==='turn'){
+  const m=q.params.minute;
+  return ['時計の長い針は、いっぷんにつき、ろくど、回ります。',
+   'ろくじゅっぷんで、いっしゅう、つまり、360どです。いっぷんでは、360ど、わる、60、イコール、ろくどです。',
+   m+'分では、ろくどが、'+m+'こぶんです。6かける'+m+'を計算してみよう。'][step];
+ }
+ const text=brPlain(q.params.lesson[step]);
+ return text.replace(/度（°）/g,'ど').replace(/（1(?:平方|立方)センチメートル）/g,'')
+  .replace(/（([^）]+)）/g,'、$1、').replace(/4分の1周/g,'よんぶんのいっしゅう')
+  .replace(/1つ分/g,'ひとつぶん').replace(/1周/g,'いっしゅう').replace(/分けた数/g,'わけたかず')
+  .replace(/1か所/g,'いっかしょ').replace(/1点/g,'いってん').replace(/半周/g,'はんしゅう');
+}
+function bridgeSpeechIssue(issue){
+ const note=document.getElementById('brSpeechNote');
+ if(!note)return;
+ note.hidden=!issue;
+ note.innerHTML=issue?brRuby(issue):'';
+ resize();
+}
+function readBridgeLesson(q){
+ // 問題文の再生中にページを変えた場合は、終了時に最新のページだけを読む。
+ if(view!=='question'||current()?.id!==q.id||cmPromptGateLocked()||!settings.voice||!settings.volume)return;
+ speak(bridgeReading(q),()=>{},{only:true,text:bridgeReading(q),step:bridgeState(q).step,q});
 }
 function bridgeLesson(q){const s=bridgeState(q),L=q.params.lesson,t=$('#brLessonText');if(!t)return;t.innerHTML=brRuby(L[s.step]);$('#brStepNo').textContent=(s.step+1)+' / '+L.length;$('#brPrev').disabled=s.step===0;$('#brNext').disabled=s.step>=L.length-1;resize()}
 function setupBridgeLab(q){
  const p=q.params,s=bridgeState(q),redraw=()=>{bridgeDraw(q);resize()};
- $('#brPrev').onclick=()=>{s.step=Math.max(0,s.step-1);bridgeLesson(q)};
- $('#brNext').onclick=()=>{s.step=Math.min(p.lesson.length-1,s.step+1);s.seen=Math.max(s.seen,s.step+1);bridgeLesson(q)};
+ if(['turn','straight'].includes(p.lab))setupTurnLesson(q,s);
+ if(!('speechSynthesis' in window)&&settings.voice)bridgeSpeechIssue('このブラウザでは{音声|おんせい}がつかえません。');
+ $('#brListen').onclick=()=>{
+  if(!settings.voice||!settings.volume)return;
+  readBridgeLesson(q);
+ };
+ $('#brPrev').onclick=()=>{s.step=Math.max(0,s.step-1);bridgeLesson(q);readBridgeLesson(q)};
+ $('#brNext').onclick=()=>{s.step=Math.min(p.lesson.length-1,s.step+1);s.seen=Math.max(s.seen,s.step+1);bridgeLesson(q);readBridgeLesson(q)};
  document.querySelectorAll('[data-br-n]').forEach(b=>b.onclick=()=>{s.n=Number(b.dataset.brN);redraw()});
- document.querySelectorAll('[data-br-sel]').forEach(b=>b.onclick=()=>{s.sel=b.dataset.brSel;redraw()});
- const range=$('#brRange');if(range)range.oninput=()=>{const v=Number(range.value);if(p.lab==='straight')s.t=v;if(p.lab==='para')s.move=v;if(p.lab==='cubes')s.layers=v;redraw()};
+ const range=$('#brRange');if(range)range.oninput=()=>{const v=Number(range.value);if(p.lab==='straight')s.t=v===p.red?0:v;if(p.lab==='para')s.move=v;if(p.lab==='cubes')s.layers=v;redraw()};
  document.querySelectorAll('[data-br]').forEach(b=>b.onclick=()=>{const k=b.dataset.br;
-  if(k==='reset'){Object.assign(s,{gather:false,diag:false,sel:null,rot:0,flip:false,box:false,cut:false,rows:0,hline:false,copy:false,place:0})}
-  else if(k==='gather')s.gather=true;else if(k==='diag')s.diag=true;else if(k==='rot')s.rot=(s.rot+1)%4;else if(k==='flip')s.flip=!s.flip;
-  else if(k==='box')s.box=!s.box;else if(k==='cut')s.cut=!s.cut;else if(k==='row')s.rows=Math.min(p.a,s.rows+1);
-  else if(k==='hline')s.hline=!s.hline;else if(k==='copy')s.copy=!s.copy;
-  else if(k==='place')s.place=Math.min(p.big/p.small,s.place+1);else if(k==='split')s.place=1;
-  if(k!=='reset'&&p.lab==='congruent'&&!s.sel&&(k==='rot'||k==='flip'))s.sel='A';
+  if(k==='reset'){if(p.lab==='straight'){s.t=0;range.value=p.red}Object.assign(s,{twin:null,tiles:null,tiling:false,metre:false,placed:null,long:false,mark:false,gather:false,diag:false,piece:null,rot:0,flip:false,box:false,cut:false,rows:0,hline:false,copy:false,place:0})}
+  else if(k==='mark')s.mark=!s.mark;else if(k==='gather')s.gather=true;else if(k==='diag')s.diag=true;
+  else if(k==='square'||k==='long'){s.long=k==='long';s.box=false;s.cut=false;s.placed=null}
+  else if(k==='box'){s.box=!s.box;s.cut=false}else if(k==='cut'){s.cut=!s.cut;s.box=false}else if(k==='row')s.rows=Math.min(p.a,s.rows+1);
+  else if(k==='tiles'||k==='metre'){
+   const metre=k==='metre';
+   if(s.metre!==metre)s.tiles=null;
+   s.metre=metre;s.copy=true;s.tiling=true;
+  }else if(k==='clearTiles')s.tiles=null;
+  else if(k==='hline'){s.tiling=false;s.hline=!s.hline;s.copy=false}
+  else if(k==='copy'){s.copy=s.tiling||!s.copy;s.tiling=false}
+  else if(k==='place'||k==='bars')s.place=Math.min(p.big/p.small,s.place+1);else if(k==='split')s.place=1;
   redraw()});
- if(range){if(p.lab==='straight')range.value=s.t;if(p.lab==='para')range.value=s.move;if(p.lab==='cubes')range.value=s.layers}
+ if(range){if(p.lab==='straight')range.value=s.t||p.red;if(p.lab==='para')range.value=s.move;if(p.lab==='cubes')range.value=s.layers}
  bridgeLesson(q);redraw();
 }
 '''
-BRIDGE_LAB_CSS = '.br{display:grid;gap:10px;margin:8px 0 4px}.br rt{font-size:.55em}.br-lesson{background:#fff8ea;border:1px solid #f0dcb4;border-radius:14px;padding:10px 14px}.br-tag{font-size:13px;font-weight:700;color:#a5702a}.br-text{margin:6px 0;line-height:2.1;font-size:17px}.br-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.br-nav{justify-content:space-between}.br-btn{min-height:44px;padding:6px 12px;border-radius:12px;border:1px solid #c9d8d1;background:#fff;font:inherit;line-height:1.9}.br-btn:disabled{opacity:.4}.br-board{width:100%;max-width:480px;margin:0 auto;display:block;background:#fbfdfc;border-radius:14px;border:1px solid #e1ebe6}.br-label{font-size:15px;font-weight:700;fill:#2f3d4a}.br-small{font-size:12px;fill:#4a5a66}.br-red{fill:#b03a2e}.br-blue{fill:#2e5f9a}.br-range{display:grid;gap:4px;line-height:2}.br-range input{width:100%}.br-msg{margin:0;min-height:1.5em;line-height:2;color:#1d6b55;text-align:center}'
+BRIDGE_LAB_CSS = '[data-grip],.br-board:has([data-grip]){touch-action:none;user-select:none;-webkit-touch-callout:none}[data-grip]{cursor:ew-resize}.br:has([data-grip]) .br-msg{grid-row:3;text-align:center;font-size:15px;min-height:4em}.br-tile-tools{grid-row:2;display:grid;gap:6px}#brTileCount{font-size:19px;text-align:center;font-weight:bold;color:#205e56;background:#fff2c9;border-radius:12px;padding:6px}.br-tile-tools .br-btn{font-size:14px;padding:4px 7px}#brTileGrid,.br-board:has(#brTileGrid){touch-action:none;user-select:none;-webkit-touch-callout:none}#brTileGrid{cursor:pointer}.br:has(.br-tile-tools) .br-msg{grid-row:3;font-size:15px;text-align:center}.br-cut-tools{grid-row:3;min-width:0;display:grid;gap:6px}.br:has(.br-cut-tools) .br-msg{grid-row:2;font-size:15px;text-align:center}.br-cut-tools .br-btn{font-size:14px;padding:3px 7px}.br-cut-tools .br-row{gap:4px}#brAreaWork{background:#ffefd3;padding:8px;text-align:center;border-radius:12px;font-size:18px;color:#604018}#brAreaValue{width:64px;height:42px;font:inherit;text-align:center;border:1px solid #b96d09;border-radius:8px;background:white;color:#603300}#brAreaReply{color:#175a4a;font-weight:bold}[data-cut-piece]{cursor:grab;touch-action:none;user-select:none;-webkit-touch-callout:none}[data-cut-piece]:focus-visible{stroke:#087560;stroke-width:4}.br-board:has([data-cut-piece]){touch-action:none;user-select:none;-webkit-touch-callout:none}#brPiece{touch-action:none;cursor:grab;user-select:none;-webkit-touch-callout:none;-webkit-user-select:none}.br-gestures{grid-row:2;text-align:center;font-size:15px;line-height:2.1;background:#eff7ff;color:#18466b;border-radius:12px;padding:5px}.br-board:has(#brPiece){touch-action:none;user-select:none;-webkit-touch-callout:none}#brListen{margin-left:auto;background:white;color:#805209;font-size:14px;min-height:40px;padding:2px 10px;border:1px solid #ecd19d;border-radius:12px}.br [hidden]{display:none!important}.br:has(.br-turn) .br-msg{grid-row:3;text-align:center;font-size:15px;line-height:1.9}.br-turn{grid-row:2;display:grid;gap:6px}.br-ref{display:flex;align-items:center;justify-content:center;gap:5px;font-weight:700;font-size:14px;color:#214e49}.br-ref span{border-radius:7px;padding:5px 3px}.br-ref span.on{outline:2px solid #205d52}.br-turn .br-row{gap:5px}.br-turn button{padding:3px 9px;font-size:15px}.br #brPlay{background:#156555;color:white}.br{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin:8px 0 4px}.br rt{font-size:.55em}.br-lesson{background:#fff8ea;border:1px solid #f0dcb4;border-radius:14px;padding:10px 14px}.br-tag{font-size:13px;font-weight:700;color:#a5702a}.br-text{margin:6px 0;line-height:2.1;font-size:17px}.br-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.br-nav{justify-content:space-between}.br-btn{min-height:44px;padding:6px 12px;border-radius:12px;border:1px solid #c9d8d1;background:#fff;font:inherit;line-height:1.9}.br-btn[aria-pressed=true]{background:#ffedbd;color:#453313;border-color:#dca457}.br-btn:disabled{opacity:.4}.br-board{grid-row:1;width:100%;height:auto;aspect-ratio:360/280;max-width:380px;margin:0 auto;display:block;background:#fbfdfc;border-radius:14px;border:1px solid #e1ebe6}.br-label{paint-order:stroke;stroke:white;stroke-width:3px;font-size:17px;font-weight:700;fill:#2f3d4a}.br-small{font-size:14px;fill:#4a5a66}.br-red{fill:#b03a2e}.br-blue{fill:#2e5f9a}.br-range{display:grid;gap:4px;line-height:2}.br-range input{width:100%}.br-msg{margin:0;min-height:1.5em;line-height:2;color:#1d6b55;text-align:center}'
 
 
 def _bridge_lab_frontend(frontend):
     """準中級（bridge_lab）：まなぶ（知識の解説）と例題の操作パネルを、既存の問題画面に差し込む。中級の鍵・おうぎ形の上級移動に合わせた表示も直す。"""
     patches = [
+        ("if($('#voice'))$('#voice').checked=settings.voice};", "if($('#voice'))$('#voice').checked=settings.voice;if(settings.voice&&view==='question'&&current()?.visual==='bridge_lab'&&!checked)cmSpeakPrompt()};"),
+        ("$('#geometryReplay').onclick=()=>", """$('#geometryVolume').addEventListener('change',()=>{
+          if(view==='question'&&current()?.visual==='bridge_lab'&&cmPromptGateLocked())cmSpeakPrompt();
+         });
+         $('#geometryReplay').onclick=()=>"""),
+        ("return selectedMode!=='challenge'||q.is_calculation===calculation;", "if(q.visual==='bridge_lab'&&q.is_calculation&&selectedMode==='learn')return false;return selectedMode!=='challenge'||q.is_calculation===calculation;"),
+        ("function newQuestion(){partitionState=null;", "function newQuestion(){if(bridgeQuestion(current()))delete bridgeStore[current().id+'|'+index];partitionState=null;"),
+        ("const description=calculationChallenge?'':", "const description=calculationChallenge?(key==='preintermediate'?'<small>角度・合同・面積・体積・何倍</small>':''):"),
         ('</head>', '<style>' + BRIDGE_LAB_CSS + '</style></head>'),
         ('// Spatial puzzles use the same answer', BRIDGE_LAB_JS + '\n// Spatial puzzles use the same answer'),
+        ("function renderQuestion(){if(current().family==='circle_partition')",
+         "function renderQuestion(){bridgeQuestion(current());if(current().family==='circle_partition')"),
         ("function playControls(q){if(q.learning?.interaction==='trial_lab')return trialLabControls(q);",
          "function playControls(q){if(q.learning?.interaction==='bridge_lab')return bridgeLabControls(q);if(q.learning?.interaction==='trial_lab')return trialLabControls(q);"),
-        ("if(q.learning?.interaction==='trial_lab')setupTrialLab(q);",
-         "if(q.learning?.interaction==='trial_lab')setupTrialLab(q);if(q.learning?.interaction==='bridge_lab')setupBridgeLab(q);"),
+        ("function drawCourse(q,svg,w){", "function drawCourse(q,svg,w){if(bridgeQuestion(q)){ensureBridgeBoard(q,svg);return}"),
         ("q.visual==='word_story'||q.visual==='trial_lab'?'hidden':''", "q.visual==='word_story'||q.visual==='trial_lab'||q.visual==='bridge_lab'?'hidden':''"),
-        ("if(!svg||q.visual==='word_story'||q.visual==='trial_lab')return;", "if(!svg||q.visual==='word_story'||q.visual==='trial_lab'||q.visual==='bridge_lab')return;"),
+        ("if(!svg||q.visual==='word_story'||q.visual==='trial_lab')return;", "if(bridgeQuestion(q)){ensureBridgeBoard(q,svg);return}if(!svg||q.visual==='word_story'||q.visual==='trial_lab')return;"),
         ("return ['trial_lab','word_story','spatial_puzzle',", "return ['bridge_lab','trial_lab','word_story','spatial_puzzle',"),
         ("'beginner_lab','spatial_puzzle','word_story','trial_lab'].includes(learningInteraction(current()))",
          "'beginner_lab','spatial_puzzle','word_story','trial_lab','bridge_lab'].includes(learningInteraction(current()))"),
@@ -5040,7 +5845,10 @@ def _bridge_lab_frontend(frontend):
     # おうぎ形（円周率）は上級へ移したが、図と操作は中級のときのものを使う。
     assert frontend.count("q.level==='intermediate'") == 4
     frontend = frontend.replace("q.level==='intermediate'", "(q.level==='intermediate'||q.family==='sector')")
-    return frontend
+    # 未対応の形式を、実際には完了しない読み込み中として表示しない。
+    frontend = frontend.replace("default:s=tx(w/2,160,'図を読み込み中');",
+                                "default:console.error('Unknown geometry visual',q.id,q.visual);s=tx(w/2,160,'図を表示できません');")
+    return frontend.replace(">ver.19</div></main>", ">ver.20</div></main>")
 
 
 CM_PREVIEW_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
