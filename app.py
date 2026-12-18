@@ -2274,7 +2274,7 @@ document.addEventListener('click',e=>{
  if(lesson){
   const prompt=spoken+(/[。！？!?]$/.test(spoken)?'':'。');
   bridgeSpeechIssue('');
-  const message=(lesson.only?'':prompt+'まなぶ。')+geometrySpeechText(lesson.text,lesson.q);
+  const message=(lesson.only?'':prompt)+geometrySpeechText(lesson.text,lesson.q);
   const u=new SpeechSynthesisUtterance(message);
   u.lang='ja-JP';u.rate=.92;u.pitch=1;u.volume=settings.volume;
   const voice=geometryJapaneseVoice();if(voice)u.voice=voice;
@@ -2331,6 +2331,15 @@ document.addEventListener('click',e=>{
     frontend = _priority_select_frontend(frontend)
     frontend = _calc_plan_frontend(frontend)
     frontend = _bridge_lab_frontend(frontend)
+    # 実習が終わる前の無効な採点要求を初回回答に数えない。
+    frontend = frontend.replace("const valid=!checked&&selection!==null;if(valid)geometryLearning.response(selection);",
+        "if(brGuided(current())&&!bridgeState(current()).ready)return;const valid=!checked&&selection!==null;if(valid)geometryLearning.response(selection);")
+    # 準中級では正解後も既存の再挑戦処理を利用する。初回判定と再挑戦ログを分けたままにする。
+    frontend = frontend.replace(
+        '<button id="retry">同じ問題を再チャレンジ</button>',
+        """<button id="retry" type="button">${brCanRepeat()?brRuby('{同|おな}じ{問題|もんだい}をもう{一度|いちど}やる'):'同じ問題を再チャレンジ'}</button>""")
+    frontend = frontend.replace("$('#retry').hidden=correct;", "$('#retry').hidden=correct&&!brCanRepeat();")
+    frontend = frontend.replace("$('#retry').hidden=!!context.item.last_correct;", "$('#retry').hidden=!!context.item.last_correct&&!brCanRepeat();")
     # 検定を学ぶ：教材公開まではトップの枠のみ表示する。
     frontend = frontend.replace(
         '<button class="mode" data-mode="review"><strong>苦手克服</strong><span>間違えた問題をもう一度</span></button>',
@@ -5200,7 +5209,7 @@ def bridge_introductions():
         q=dict(id='geometry_'+family,course=True,topic='preintermediate',level='preintermediate',
                family=family,visual='bridge_lab',skill=skill,alt=prompt,prompt=prompt,prompt_ruby=ruby(prompt),
                params=dict(lab=family[7:],intro=key,related='bridge_'+related,steps=count,button=ruby(op),
-                           lesson=[ruby(first),ruby(second)]),
+                           lesson=([ruby(first),ruby('色のついた角を全部合わせると、もとの一直線になります。'),ruby('同じ大きさの角が3つで180°。180°を3つに同じ大きさに分けるので、1つ分は180°÷3です。')] if key=='equal' else [ruby(first),ruby(second)])),
                choices=choices,answer=0,ui='reveal',action=skill,control=op,bridge=second,hints=hints,
                explanation=why,explanation_ruby=ruby(why),reason_choices=[first],reason_answer=0,is_calculation=False,
                learning=dict(category=cat,interaction='bridge_lab',goal=skill,operation=op,discovery=first,
@@ -5327,22 +5336,35 @@ function brIntroCheck(q,s){
   base:['4{個|こ}ずつ3{段|だん}。{見本|みほん}の{面積|めんせき}は{何|なん}cm²？',12,'4＋4＋4で{数|かぞ}えてみよう。'],
   half:['2つ{分|ぶん}は4×3＝12cm²。{見本|みほん}の{三角形|さんかくけい}1つは{何|なん}cm²？',6,'{同|おな}じ{広|ひろ}さが2つ。12÷2を{考|かんが}えよう。']
  };
- const [ask,answer,hint]=checks[k],box=$('#brProbe');
+ const equal=k==='equal', counting=equal&&s.totalKnown;
+ const [ask,answer,hint]=counting?
+  ['{同|おな}じ{大|おお}きさの{角|かく}は、いくつある？',3,'{左|ひだり}から、{色|いろ}のついたところを1つずつ{数|かぞ}えよう。']:checks[k],box=$('#brProbe');
  if(!box)return;
  const guided=brGuided(q),done=s.count===q.params.steps;
  s.ready=!!s.proved;
  $('#answerStage').classList.toggle('br-wait',guided&&!s.ready&&!checked);
- const show=guided&&done&&!s.ready&&!checked;
+ const show=guided&&(equal||done)&&!s.ready&&!checked;
  box.hidden=!show;
  if(!show)return;
- if(box.childElementCount)return;
+ if(box.childElementCount){
+  box.querySelector('#brVerify').disabled=!done;
+  return;
+ }
  box.innerHTML='<label for="brInput">'+brRuby(ask)+'</label><div class="br-row"><input id="brInput" inputmode="numeric" maxlength="3" autocomplete="off"><button class="br-btn" type="button" id="brVerify">'+brRuby('{確|たし}かめる')+'</button></div><div id="brProbeHint" role="status"></div>';
  const input=$('#brInput');
+ $('#brVerify').disabled=!done;
  function verify(){
   if(!box.isConnected||box.hidden||checked||s.count!==q.params.steps)return;
   const v=input.value.trim().normalize('NFKC');
   if(!/^\d+$/.test(v)||Number(v)!==answer){
    $('#brProbeHint').innerHTML=brRuby(hint);input.focus();input.select();resize();return;
+  }
+  if(equal){
+   s.totalKnown=true;
+   if(!counting){
+    box.replaceChildren();brIntroCheck(q,s);resize();return;
+   }
+   s.step=2;s.seen=3;bridgeLesson(q);readBridgeLesson(q);
   }
   s.proved=s.ready=true;box.hidden=true;
   bridgeDraw(q);
@@ -5487,8 +5509,18 @@ function brIntroDraw(q,s,svg){
    h+=`<rect x="${X}" y="${Y}" width="74" height="74" stroke="${dark}" stroke-width="2" fill="${filled?(j?blue:green):'#f3f6f6'}"/>`;
    if(filled)h+=label(X+37,Y+44,'1'+unit+'²');
   }
-  h+=label(180,29,cols+unit)+label(x-30,126,'2'+unit);
-  h+=line(x,208,x+u,208)+line(x,203,x,213)+line(x+u,203,x+u,213)+label(x+37,233,'1'+unit);
+  // 上・左は図全体、下・右は右下の同じ1マスの辺を示す。
+  const right=x+cols*u,top=46,bottom=top+2*u,one='#a44808';
+  function measure(vertical,start,end,pos,tx,ty,text,color){
+   const tick=t=>vertical?line(pos-5,t,pos+5,t,color):line(t,pos-5,t,pos+5,color);
+   const span=vertical?line(pos,start,pos,end,color):line(start,pos,end,pos,color);
+   return '<g class="br-measure" style="color:'+color+'">'+span+tick(start)+tick(end)+
+     brText(tx,ty,text,'br-label br-length')+'</g>';
+  }
+  h+=measure(false,x,right,top-13,180,21,cols+unit,dark);
+  h+=measure(true,top,bottom,x-13,x-42,126,'2'+unit,dark);
+  h+=measure(false,right-u,right,bottom+13,right-u/2,232,'1'+unit,one);
+  h+=measure(true,bottom-u,bottom,right+13,right+42,bottom-u/2+6,'1'+unit,one);
  }else if(k==='angle'||k==='equal'){
   const split=k==='equal',a=split?(n?60:180):90;
   for(let i=0;i<(split?(n?3:1):n);i++)h+=brArc(180,177,118,a*i,a*(i+1),[blue,peach,green][i]);
@@ -5497,9 +5529,9 @@ function brIntroDraw(q,s,svg){
    const t=i*a*Math.PI/180;
    h+=line(180,177,180+130*Math.cos(t),177-130*Math.sin(t));
    if(!split&&i<=n)h+=label(i===1?235:125,127,'90°');
-   if(split&&n)h+=label(180+80*Math.cos(t-Math.PI/6),183-80*Math.sin(t-Math.PI/6),'？');
+   if(split&&n)h+=label(180+80*Math.cos(t-Math.PI/6),183-80*Math.sin(t-Math.PI/6),s.proved?'□':'？');
   }
-  h+=dot(180,177)+label(180,219,split?'180°':n===2?'90° ＋ 90° ＝ ？':'90°');
+  h+=dot(180,177)+label(180,219,split?(s.proved?'□ ＋ □ ＋ □ ＝ 180°':'180°'):n===2?'90° ＋ 90° ＝ ？':'90°');
  }else if(k==='height'){
   h+=poly([[54,204],[306,204],[180,36]],blue)+label(180,230,'6cm')+label(89,107,'5cm');
   if(n)h+=line(180,36,180,204,'#a94416',4)+'<path d="M180 188h16v16" fill="none" stroke="#a94416" stroke-width="3"/>'+label(207,145,'4cm');
@@ -5542,7 +5574,7 @@ function brIntroDraw(q,s,svg){
  demo.innerHTML=brRuby(p.button)+(p.steps>1?'　'+n+'/'+p.steps:'');
  $('#brMsg').innerHTML=brRuby(s.proved?'{図|ず}を{見|み}て、{答|こた}えを{選|えら}ぼう。':'');
  function set(count){
-  if(!count)$('#brProbe').replaceChildren();
+  if(!count){s.totalKnown=false;$('#brProbe').replaceChildren()}
   s.count=count;s.step=count===p.steps?1:0;s.seen=Math.max(s.seen,s.step+1);
   if(!count&&!checked){selection=null;document.querySelectorAll('[data-choice]').forEach(el=>{el.classList.remove('selected');el.setAttribute('aria-pressed','false')})}
   bridgeLesson(q);bridgeDraw(q);resize();
@@ -5611,6 +5643,9 @@ document.addEventListener('click',e=>{
  try{geometryLearning.emit('learning_activity',{activity_type:'exploration_finished',substep_id:null,result:{interaction:'bridge_lab',lab:q.params.lab,lesson_steps_seen:s.seen,lesson_steps:q.params.lesson.length,understanding_assessed:false},observation_basis:'bridge_lab_record; not evidence_of_understanding'})}catch(err){}
 },true);
 // 通常チャレンジだけで、図の操作と途中の考え方を確かめる。採点・保存は本問のみ。
+function brCanRepeat(){
+ return current()?.topic==='preintermediate'&&!calculationChallenge&&!current().is_calculation;
+}
 function brGuided(q){
  return mode==='challenge'&&!calculationChallenge&&!q.is_calculation&&q.topic==='preintermediate'&&q.visual==='bridge_lab';
 }
@@ -6858,11 +6893,13 @@ BRIDGE_LAB_CSS += '''
 #bridgeLab:has(#brDemo) .br-lesson{grid-row:1}
 #bridgeLab:has(#brDemo) .br-msg:empty{display:none}
 #bridgeLab:has(#brDemo) .br-tag{display:flex;align-items:center;gap:10px}
+.br-measure .br-length{fill:currentColor}
 #brProbe{background:#e6f5ef;border-radius:14px;line-height:2;padding:8px;text-align:center;color:#164c44;font-size:17px;font-weight:bold}
 #brInput{width:86px;height:44px;text-align:center;font-size:20px;border:2px solid #377a6a;border-radius:10px;background:white;color:#123}
 #brProbeHint{color:#864305}
 #brSlide{height:42px;accent-color:#186b57}
 #brVerify{background:#186b57;color:white}
+#brVerify:disabled{background:#dae3df;color:#566861;opacity:1;cursor:not-allowed}
 #bridgeLab:has(#brDemo) #brLessonText{font-size:16px}
 #brDemo{background:#156555;color:white}
 #brDemo:disabled{opacity:.7}
@@ -6934,7 +6971,7 @@ def _bridge_lab_frontend(frontend):
                                 "default:console.error('Unknown geometry visual',q.id,q.visual);s=tx(w/2,160,'図を表示できません');")
     frontend=frontend.replace("function check(){if(checked)return;","function check(){if(checked)return;if(brGuided(current())&&!bridgeState(current()).ready)return;if(current().params?.assemble){if(cmPromptGateLocked()||bridgeState(current()).corners?.length!==3)return;selection=current().answer;}")
     frontend=frontend.replace("queue=selectQuestions(mode==='review'?targets:all);","queue=k==='preintermediate'&&mode==='challenge'&&!calculationChallenge?[]:selectQuestions(mode==='review'?targets:all);")
-    return _cm_choice_shuffle_frontend(frontend.replace(">ver.19</div></main>", ">ver.32</div></main>"))
+    return _cm_choice_shuffle_frontend(frontend.replace(">ver.19</div></main>", ">ver.36</div></main>"))
 
 
 def _cm_choice_shuffle_frontend(frontend):
