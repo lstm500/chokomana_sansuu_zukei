@@ -6002,6 +6002,11 @@ def cm_preview_request(config, state):
         data = cm_rest(config, 'GET', '/rest/v1/cm_watch_difficulties',
                        params={'id': 'eq.' + raw, 'source_app': 'eq.geometry',
                                'select': 'question_id,menu_id,snapshot', 'limit': '1'})
+        if not data:
+            # みまもりの「親と学習しようリスト」（週次レポートから作った問題）から開いたとき。
+            data = cm_rest(config, 'GET', '/rest/v1/cm_parent_study',
+                           params={'id': 'eq.' + raw, 'source_app': 'eq.geometry',
+                                   'select': 'question_id,menu_id,snapshot', 'limit': '1'})
     except Exception:
         return row
     if data:
