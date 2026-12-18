@@ -2331,6 +2331,10 @@ document.addEventListener('click',e=>{
     frontend = _priority_select_frontend(frontend)
     frontend = _calc_plan_frontend(frontend)
     frontend = _bridge_lab_frontend(frontend)
+    # 検定を学ぶ：教材公開まではトップの枠のみ表示する。
+    frontend = frontend.replace(
+        '<button class="mode" data-mode="review"><strong>苦手克服</strong><span>間違えた問題をもう一度</span></button>',
+        '<button class="mode" id="examStudy" disabled><strong><ruby>検定<rt>けんてい</rt></ruby>を<ruby>学<rt>まな</rt></ruby>ぶ</strong><span><ruby>準備中<rt>じゅんびちゅう</rt></ruby></span></button>', 1)
     # 問題と表示側の版をそろえ、古い iframe やブラウザキャッシュと区別する。
     digest=hashlib.sha256((content_version+'\n'+frontend).encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
