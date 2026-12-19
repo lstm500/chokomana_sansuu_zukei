@@ -1350,6 +1350,143 @@ def _geometry_preview_frontend(frontend):
     return frontend[:end] + GEOMETRY_PREVIEW_JS + frontend[end:]
 
 
+STUDY11_CSS = r"""<style>
+#s11{max-width:580px;margin:auto;color:#183f46;padding:4px 0 12px}
+#s11 .sh{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#s11 .sg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+#s11 button{background:white;color:#16464b;border:1px solid #bbd4cf;border-radius:14px;padding:10px;min-height:44px;font-size:15px;line-height:1.5;touch-action:manipulation}
+#s11 .sg button{font-size:clamp(16px,4.8vw,20px);min-height:64px;font-weight:bold}
+#s11 .wide{grid-column:1/-1;width:100%;margin:8px 0}
+#s11 .go{background:#13786d;color:white;font-weight:bold}
+#s11 h3{font-size:clamp(18px,5vw,23px);line-height:1.5;margin:8px 0}
+#s11 progress{width:100%;height:9px;accent-color:#13786d}
+#s11 svg{width:100%;max-height:215px;background:#f4f9fa;display:block;border-radius:16px;margin:10px 0}
+#s11 .st{padding:9px 12px;background:#fff3cd;border-radius:10px;font-weight:600;margin-top:8px;line-height:1.6}
+#s11 rt{font-size:.55em}
+</style>
+"""
+STUDY11_JS = r"""
+const study11=(()=>{
+ const names=['{数|かず}と {順番|じゅんばん}','たし{算|ざん}・ひき{算|ざん}','{長|なが}さ・{広|ひろ}さ・{水|みず}の かさ','{時計|とけい}','{形|かたち}と {位置|いち}','グラフ','まとめ れんしゅう'];
+ const groups=[[0,1,2],[3,4],[5,6,7],[8,9],[10,11,12],[13,14]];
+ const r=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1)),seq=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+ function mix(a){for(let i=a.length-1;i>0;i--){let j=r(0,i);[a[i],a[j]]=[a[j],a[i]]}return a}
+ const teal='#14796e',gold='#ffcd62',navy='#193d52',blue='#90d6f5',pink='#e68574';
+ const box=(x,y,w,h,c,rad=4)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rad}" fill="${c}" stroke="${navy}" stroke-width="1.3"/>`;
+ const dot=(x,y,r,c)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="${navy}"/>`;
+ const txt=(x,y,t,s=15,c=navy)=>`<text x="${x}" y="${y}" text-anchor="middle" fill="${c}" font-size="${s}" font-weight="700">${t}</text>`;
+ const line=(x,y,u,v,c=navy,w=2)=>`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+ const many=(n,f)=>seq(n,f).join('');
+ function make(k,i){
+ let ask,ans,opts,draw,act,why;
+ const a=r(3,8),b=r(2,5),right=r(0,1),ab=['ア','イ'],abc=[...ab,'ウ'];
+ if(k===0||k===2){
+  let n=k===2?r(1,i<4?2:5)*10+r(1,9):r(5,18);
+  ans=n; ask=k===2?'ブロックは あわせて いくつ？':'まるは ぜんぶで いくつ？';
+  draw=h=>many(n,j=>{let x=38+j%10*27,y=25+Math.floor(j/10)*23;return (k===2?box(x-9,y-9,18,18,j%10<5?blue:gold):dot(x,y+32,10,j%10<5?blue:gold))+(h?txt(x,y+(k===2?4:36),j+1,11):'')});
+  act='1つずつ かぞえる';why=`${n<10?'ひとつずつ かぞえると ':'10の まとまりが '+Math.floor(n/10)+'こ。ばらが '+n%10+'こ。あわせて '}${n}こ。`;
+ }else if(k===1){
+  let n=r(5,8),j=r(0,n-1);ans=right?n-j:j+1;ask=`きいろの でんしゃは ${right?'みぎ':'ひだり'}から なんばんめ？`;
+  draw=h=>many(n,t=>{let x=160+(t-(n-1)/2)*38;return box(x-17,54,34,33,t===j?gold:blue,7)+box(x-11,60,22,12,'white')+dot(x-9,90,4,navy)+dot(x+9,90,4,navy)+(h?txt(x,119,right?n-t:t+1):'')})+(h?txt(160,35,right?'← みぎから':'ひだりから →'):'');
+  act='かぞえる むきを みる';why=`${right?'みぎ':'ひだり'}の はしを 1ばんめに すると、きいろは ${ans}ばんめ。`;
+ }else if((k===3||k===4)&&i>=6){
+  const plus=k===3,x=r(3,6),y=r(1,3),u=i<8?10:1,n=x+y;
+  let expression=plus?(x*u+'＋'+y*u):(n*u+'－'+y*u);
+  ask=plus?`シールが ${x*u}まい。あと ${y*u}まい もらうと なんまい？`:`シールが ${n*u}まい。${y*u}まい あげると のこりは？`;
+  ans=(plus?n:x)*u;
+  if(i>=8){ask+=' あう しきは？';ans=expression;opts=[expression,plus?x+'－'+y:n+'＋'+y,plus?x+'＋'+(y+1):n+'－'+(y+1)]}
+  draw=h=>txt(160,26,u===10?'1たばに 10まい':'シール')+many(n,j=>{let l=24+j%5*59,t=40+Math.floor(j/5)*58;return box(l,t,43,44,plus&&j>=x?gold:blue)+txt(l+21,t+28,u)+(h&&!plus&&j>=x?line(l,t,l+43,t+44,'#b53923',4):'')});
+  act='シールを みる';why=(plus?'もらうと ふえるから たしざん。':'あげると へるから ひきざん。')+expression+'＝'+(plus?n:x)*u+'まい。';
+ }else if(k===3||k===4){
+  let plus=k===3,x=i<2?r(3,6):r(6,9),y=i<2?r(1,4):r(11-x,9),n=x+y;
+  ans=plus?n:x;ask=plus?`あおが ${x}こ、きいろが ${y}こ。あわせて いくつ？`:`${n}この うち ${y}こ つかうと、のこりは いくつ？`;
+  draw=h=>many(n,j=>{let u=34+j%10*28,v=55+Math.floor(j/10)*39;return dot(u,v,12,plus&&j>=x?gold:blue)+(h&&!plus&&j>=x?line(u-9,v-10,u+9,v+10,'#ae382b',4):h?txt(u,v+4,j+1,12):'')});
+  act=plus?'あわせて かぞえる':'つかった ぶんを けす';why=plus?`${x}＋${y}＝${n}。ふたつの いろを あわせよう。`:`${n}－${y}＝${x}。せんの ない まるが のこるよ。`;
+ }else if(k>=5&&k<=7){
+  let vals=mix([a,a+r(1,3)]),big=right===1;opts=ab;let j=vals.indexOf(big?Math.max(...vals):Math.min(...vals));ans=ab[j];
+  let desc=[['みじかい','ながい'],['せまい','ひろい'],['すくない','おおい']][k-5][right];
+  ask=(k===5?'リボンが ':k===6?'いろの ところが ':'みずが ')+desc+'のは どっち？';
+  if(k===5){
+   draw=h=>many(2,t=>{let x=h?45:45+(t===j?0:38),y=40+t*60;return txt(21,y+16,ab[t])+box(x,y,vals[t]*20,21,t?gold:blue)+(h?many(vals[t],z=>txt(x+10+20*z,y+15,z+1,11)):'')})+(h?line(45,25,45,135,teal):'');
+   act='はしを そろえる';why=`はしを そろえると、アは ${vals[0]}めもり、イは ${vals[1]}めもり。`;
+  }else if(k===6){
+   let areas=vals.map(v=>v*2);
+   draw=h=>many(2,t=>{let w=Math.ceil(areas[t]/4),x=80+t*158-w*11;return many(areas[t],z=>box(x+z%w*22,105-Math.floor(z/w)*22,22,22,t?gold:blue,0)+(h?txt(x+z%w*22+11,120-Math.floor(z/w)*22,z+1,12):''))+txt(80+t*158,148,ab[t])});
+   act='マスを かぞえる';why=`おなじ マスで くらべると、アは ${areas[0]}こ、イは ${areas[1]}こ。`;
+  }else{
+   draw=h=>many(2,t=>{let w=h?72:t?48:96,x=80+t*158-w/2,z=vals[t]*480/w;return box(x,10,w,115,'white',0)+box(x,125-z,w,z,blue,0)+txt(x+w/2,149,ab[t])+many(vals[t]-1,u=>line(x,125-(u+1)*480/w,x+(h?w:9),125-(u+1)*480/w,h?'white':navy,1))});
+   ask+=' 1めもりの かさは おなじだよ。';act='おなじ いれものに うつす';why='いれものの ふとさを そろえると、みずの たかさで くらべられるよ。';
+  }
+ }else if(k===8||k===9){
+  let hr=r(1,12),m=k===8?0:i<5?30:r(1,11)*5;
+  const minute=v=>v+(v%10?'ふん':'ぷん');
+  const time=(h,v)=>h+'じ'+(v?minute(v):'');ans=time(hr,m);opts=[ans,time(hr%12+1,m),time(hr,(m+30)%60)];
+  ask='いま なんじ なんぷん？';act='はりの よみかたを みる';
+  const pt=(v,d)=>[160+Math.sin(v*Math.PI/30)*d,80-Math.cos(v*Math.PI/30)*d];
+  draw=h=>dot(160,80,76,'white')+many(60,j=>line(...pt(j,70),...pt(j,j%5?68:64),navy,j%5?1:2))+many(12,j=>{let [x,y]=pt(j*5,54);return txt(x,y+5,j||12,14)})+line(160,80,...pt(hr*5+m/12,37),navy,6)+line(160,80,...pt(m,61),'#c34631',3)+dot(160,80,4,navy)+(h?txt(42,54,'みじかい',13)+txt(42,78,hr+'じ',18)+txt(277,88,'ながい',13,'#b63c25')+txt(277,112,minute(m),16,'#b63c25'):'');
+  why=`みじかい はりは ${hr}じ。ながい はりは 12から 5ふんずつ かぞえて ${minute(m)}。`;
+ }else if(k===10){
+  let n=r(3,5);ans=n;opts=[3,4,5];ask='まっすぐな ぼうを なんぼん つかった？';act='ぼうを 1ぽんずつ みる';
+  let p=seq(n,j=>[160+64*Math.sin(j*2*Math.PI/n+.3),80-64*Math.cos(j*2*Math.PI/n+.3)]);
+  draw=h=>many(n,j=>{let [x,y]=p[j],[u,v]=p[(j+1)%n];return line(x,y,u,v,h?[teal,pink,navy,'#9172ba','#cc8800'][j]:teal,6)+(h?dot((x+u)/2,(y+v)/2,12,'white')+txt((x+u)/2,(y+v)/2+5,j+1):'')});
+  why=`かどから つぎの かどまでが 1ぽん。ぐるっと まわって ${n}ほん。`;
+ }else if(k===11){
+  let n=r(1,4);ans=n*2;ask='しかくを ぜんぶ ななめに はんぶんに すると、さんかくは いくつ？';act='ななめに きる';
+  draw=h=>many(n,t=>{let x=160-n*35+t*70;return box(x,49,62,62,blue,0)+(h?`<path d="M${x} 49l62 62h-62Z" fill="${gold}" stroke="${navy}"/>`+txt(x+17,97,2*t+1)+txt(x+44,72,2*t+2):'')});
+  why=`しかく 1つから さんかくが 2つ。ぜんぶで ${ans}こ。`;
+ }else if(k===12){
+  let labels=mix(['ア','イ','ウ','エ']),j=r(0,3),dir=['ひだり','みぎ','まえ','うしろ'][j];ans=labels[j];opts=labels.slice();ask=`うえを むいた くるまの ${dir}は どこ？`;act='くるまから みる';
+  draw=h=>box(140,49,40,62,gold,10)+txt(160,91,'↑',32)+many(4,t=>{let x=[68,252,160,160][t],y=[80,80,23,137][t];return dot(x,y,20,h&&j===t?gold:blue)+txt(x,y+6,labels[t],18)+(h&&t===j?line(160+(x-160)*.26,80+(y-80)*.55,160+(x-160)*.74,80+(y-80)*.65,teal,3):'')});
+  why=`やじるしが まえ。くるまの ${dir}は ${ans}だよ。`;
+ }else{
+  let ns=mix([2,3,4,5,6,7]).slice(0,3),j=r(0,2),labels=['ねこ','いぬ','うさぎ'];
+  if(k===13){ask=labels[j]+'は なんびき？';ans=ns[j]}else if(i<6){ask='いちばん '+(right?'おおい':'すくない')+'のは？';opts=labels;ans=labels[ns.indexOf(right?Math.max(...ns):Math.min(...ns))]}else{ask=labels[0]+'と '+labels[1]+'は なんびき ちがう？';ans=Math.abs(ns[0]-ns[1])}
+  draw=h=>txt(160,18,'○ ひとつで 1ぴき',13)+many(3,t=>txt(39,51+t*42,labels[t])+many(ns[t],z=>dot(86+z*32,46+t*42,13,[blue,gold,pink][t])+(h?txt(86+z*32,51+t*42,z+1,13):'')));
+  act='よこに かぞえる';why=labels.map((l,t)=>l+'は '+ns[t]+(ns[t]===3?'びき':ns[t]===6?'ぴき':'ひき')).join('、')+'。'+(k===14&&i>=6?'おおい ほうから すくない ほうを ひこう。':'');
+ }
+ if(!opts){opts=[ans];while(opts.length<4){let t=ans+r(-3,3);if(t>=0&&!opts.includes(t))opts.push(t)}}
+ return {k,ask,ans,opts:mix(opts),draw,act,why};
+ }
+ const plain=t=>String(t).replace(/\{[^|]+\|([^}]+)\}/g,'$1');
+ let run=null;
+ function begin(c){
+  let keys=c===6?mix(groups.flat().slice()).slice(0,10):seq(10,i=>groups[c][i%groups[c].length]);
+  run={c,qs:keys.map(make),i:0,marks:[],shown:false,wrong:false,done:false};
+  page();
+ }
+ function page(){stopVoice();render();scrollQuestionTop()}
+ function show(app){
+  const put=s=>{app.innerHTML='<section id="s11">'+s+'</section>';resize()};
+  const on=(id,f)=>{document.getElementById('s11'+id).onclick=f};
+  const button=(id,t,cl='')=>`<button type="button" id="s11${id}" class="${cl}">${t}</button>`;
+  const back=button('Back','← もくじ');
+  if(!run){
+   put('<h2>'+brRuby('{算数検定|さんすうけんてい} 11{級|きゅう}')+'</h2><p>10もんずつ れんしゅうしよう。<br>はじめの 4もんは、ずを うごかして みよう。</p><div class="sg">'+names.map((n,i)=>button('c'+i,brRuby(n),i===6?'wide go':'')).join('')+'</div>');
+   names.forEach((_,i)=>on('c'+i,()=>begin(i)));return
+  }
+  let s=run,i=s.i,q=s.qs[i],guided=i<4;
+  const menu=()=>{run=null;page()};
+  if(!q){
+   const n=s.marks.filter(Boolean).length;
+   put('<h2>10もん おわったよ！</h2><p>1かいで せいかい　<strong>'+n+' / 10</strong></p><p>'+s.marks.map(v=>v?'◎':'○').join(' ')+'</p><p>◎ 1かいで せいかい　○ ときなおして せいかい</p>'+s.qs.map((v,j)=>s.marks[j]?'':'<p>'+(j+1)+'もんめ　'+v.ask+'<br><b>'+v.ans+'</b>　'+v.why+'</p>').join('')+button('Again','もう 10もん','go wide')+back);
+   on('Again',()=>begin(s.c));on('Back',menu);return
+  }
+  let wait=guided&&!s.shown;
+  let guide=['あおと きいろを あわせよう。1れつに 10こ ならぶよ。','はしの でんしゃを 1ばんめに しよう。','いっぱいの れつは 10こ。10ずつ かぞえよう。','ふえる ときは たしざん。','へる ときは ひきざん。','ひだりの はしを そろえて、みぎの はしを みよう。','おなじ おおきさの マスを くらべよう。','おなじ いれものなら、たかい ほうが おおいよ。','ながい はりが 12なら、ちょうど なんじかな？','ながい はりは 12から ひとめもりで 1ぷん。すうじ 1つぶんで 5ふん。','かどから かどまでが 1ぽんだよ。','しかく 1つが さんかく 2つに なるよ。','やじるしの さきが まえだよ。','しらべたい どうぶつの れつを みよう。','ひだりから じゅんに まるを くらべよう。'][q.k];
+  let tip=s.done?'せいかい！　'+q.why:s.wrong?'もう いちど。'+guide:s.shown?guide:'';
+  put('<div class="sh">'+back+'<b>'+(guided?'まなぶ':'やってみよう')+'　'+(i+1)+' / 10</b></div><progress value="'+(i+(s.done?1:0))+'" max="10"></progress><h3>'+q.ask+'</h3><svg viewBox="0 0 320 160" aria-label="もんだいの ず">'+q.draw(s.shown||s.done)+'</svg><div class="sh">'+(s.done?'':button('Help',s.shown?'もとの ず':(guided?'▶ ':'ヒント ・ ')+q.act,wait?'go':''))+button('Read','よむ')+'</div>'+(tip?'<div class="st" role="status">'+tip+'</div>':'')+(s.done?button('Next',i===9?'けっかを みる':'つぎへ →','wide go'):wait?'':'<div class="sg">'+q.opts.map((v,j)=>button('a'+j,v)).join('')+'</div>'));
+  on('Back',menu);on('Read',()=>speak(plain(q.ask+'。'+tip)));
+  if(s.done){on('Next',()=>{s.i++;s.wrong=s.done=s.shown=false;page()});return}
+  on('Help',()=>{s.shown=!s.shown;show(app);if(s.shown)speak(guide)});
+  if(!wait)q.opts.forEach((v,j)=>on('a'+j,()=>{
+   if(s.done)return; if(v===q.ans){s.done=true;s.marks.push(!s.wrong)}else{s.shown=s.wrong=true}
+   show(app);speak(s.done?'せいかい！ '+q.why:'もう いちど。'+guide)
+  }))
+ }
+ return {show,reset:()=>{run=null}};
+})();
+"""
+
 EXAM11_JS = r"""
 function examFormat(level){if(String(level).endsWith('b'))return {total:20,minutes:60};return String(level).endsWith('a')||level<=8?{total:30,minutes:50}:{total:20,minutes:40}}
 function createExam(level){
@@ -2349,10 +2486,13 @@ document.addEventListener('click',e=>{
         """<button id="retry" type="button">${brCanRepeat()?brRuby('{同|おな}じ{問題|もんだい}をもう{一度|いちど}やる'):'同じ問題を再チャレンジ'}</button>""")
     frontend = frontend.replace("$('#retry').hidden=correct;", "$('#retry').hidden=correct&&!brCanRepeat();")
     frontend = frontend.replace("$('#retry').hidden=!!context.item.last_correct;", "$('#retry').hidden=!!context.item.last_correct&&!brCanRepeat();")
-    # 検定を学ぶ：教材公開まではトップの枠のみ表示する。
+    # 11級の練習専用。既存の検定とは別の画面。
     frontend = frontend.replace(
         '<button class="mode" data-mode="review"><strong>苦手克服</strong><span>間違えた問題をもう一度</span></button>',
-        '<button class="mode" id="examStudy" disabled><strong><ruby>検定<rt>けんてい</rt></ruby>を<ruby>学<rt>まな</rt></ruby>ぶ</strong><span><ruby>準備中<rt>じゅんびちゅう</rt></ruby></span></button>', 1)
+        '<button class="mode" id="examStudy" data-nav="study11"><strong><ruby>検定<rt>けんてい</rt></ruby>を<ruby>学<rt>まな</rt></ruby>ぶ</strong><span>11<ruby>級<rt>きゅう</rt></ruby>・れんしゅう</span></button>', 1)
+    frontend = frontend.replace("</head>", STUDY11_CSS + "</head>", 1)
+    frontend = frontend.replace("function navigate(v){", STUDY11_JS + "\nfunction navigate(v){if(v==='study11')study11.reset();", 1)
+    frontend = frontend.replace("else if(view==='exam'){renderExamMenu(app)}", "else if(view==='study11'){study11.show(app)}else if(view==='exam'){renderExamMenu(app)}", 1)
     # 問題と表示側の版をそろえ、古い iframe やブラウザキャッシュと区別する。
     digest=hashlib.sha256((content_version+'\n'+frontend).encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
