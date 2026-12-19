@@ -5339,68 +5339,29 @@ CM_CATALOG_HISTORY += CM_CATALOG
 CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
 CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
 
+# 旧5段階の履歴を残し、通常チャレンジのみ3段階・6問にする。
+BANK[:]=[dict(q,bridge_difficulty=min(3,q['bridge_difficulty']),
+              bridge_practice_order=q['bridge_difficulty']) if 'bridge_difficulty' in q else q for q in BANK]
+BY_ID.update({q['id']:q for q in BANK})
+CM_CONTENT_VERSION, CM_CATALOG, CM_META = cm_split_calculation_catalog(*cm_build_catalog(BANK, 10), BANK)
+for entry in CM_CATALOG:
+    if entry['entry_type']=='menu' and entry['entry_id']=='geometry.level.preintermediate':
+        entry['payload'].update(question_count_default=6,question_count_options=list(range(1,7)),
+                                estimated_duration_ms=270000,duration_estimate_note='6問×45秒の仮設定。実測値ではありません。')
+CM_QUESTIONS = {e['entry_id']:e['payload'] for e in CM_CATALOG if e['entry_type']=='question'}
+CM_CATALOG_HISTORY += CM_CATALOG
+CM_CATALOG_RELEASES.append((CM_CONTENT_VERSION, CM_CATALOG))
+CM_QUESTION_VERSIONS[CM_CONTENT_VERSION] = CM_QUESTIONS
+
 BRIDGE_LAB_JS = r'''
 // 準中級（bridge_lab）：まなぶ（知識の解説）→ 例題。図を動かして「なぜそうなるか」を確かめる。
 // 例題の答えの数字は図に出さない（考え方だけを見せる）。
 const bridgeStore={};
 // 復元した問題でも、問題群から描画方法を一意に決める。
-function brIntroCheck(q,s){
- const k=q.params.intro;
- const checks={
-  angle:['{青|あお}い{角|かく}だけなら{何度|なんど}？',90,'{青|あお}い{角|かく}だけを{見|み}よう。'],
-  metre:['{上|うえ}の{青|あお}いタイルは{何枚|なんまい}？',3,'{上|うえ}の1{列|れつ}だけを{数|かぞ}えよう。'],
-  centi:['オレンジの{線|せん}がしめす1マスのよこは{何|なん}cm？',1,'{小|ちい}さいマスの{下|した}の{長|なが}さを{見|み}よう。'],
-  cube:['{下|した}に4こ、{上|うえ}に4こ。4 ＋ 4 ＝ □　{全部|ぜんぶ}で{何個|なんこ}？',8,'オレンジと{青|あお}を{合|あ}わせよう。'],
-  edge:['3cmの{辺|へん}は{何本|なんぼん}ある？',2,'{上|うえ}と{下|した}の{辺|へん}に{注目|ちゅうもく}しよう。'],
-  height:['{赤|あか}い{線|せん}は、たてに{何|なん}マスぶん？',4,'{上|うえ}の{点|てん}から{下|した}まで、{赤|あか}い{線|せん}をひとくぎりずつ{数|かぞ}えよう。'],
-  diagonal:['{赤|あか}い{線|せん}は、かどをいくつつないでいる？',2,'{赤|あか}い{線|せん}の{両端|りょうはし}の●を{数|かぞ}えよう。'],
-  ratio:['{上|うえ}の{短|みじか}い{棒|ぼう}は{何|なん}cm？',2,'オレンジの{棒|ぼう}を1つだけ{見|み}よう。'],
-  same:['{左|ひだり}の{三角形|さんかくけい}で、●と★をつなぐ{辺|へん}は{何|なん}cm？',5,'{左|ひだり}のななめの{辺|へん}を{見|み}よう。'],
-  equal:['{分|わ}ける{前|まえ}の{一直線|いっちょくせん}は{何度|なんど}？',180,'{直角|ちょっかく}が2つ。90＋90だよ。'],
-  base:['4{個|こ}ずつ3{段|だん}。{見本|みほん}の{面積|めんせき}は{何|なん}cm²？',12,'4＋4＋4で{数|かぞ}えてみよう。'],
-  half:['2つ{分|ぶん}は4×3＝12cm²。{見本|みほん}の{三角形|さんかくけい}1つは{何|なん}cm²？',6,'{同|おな}じ{広|ひろ}さが2つ。12÷2を{考|かんが}えよう。']
- };
- const equal=k==='equal', counting=equal&&s.totalKnown;
- const [ask,answer,hint]=counting?
-  ['{同|おな}じ{大|おお}きさの{角|かく}は、いくつある？',3,'{左|ひだり}から、{色|いろ}のついたところを1つずつ{数|かぞ}えよう。']:checks[k],box=$('#brProbe');
- if(!box)return;
- const guided=brGuided(q),done=s.count===q.params.steps;
- s.ready=!!s.proved&&(!q.params.book||!!s.reviewDone);
- $('#answerStage').classList.toggle('br-wait',guided&&!s.ready&&!checked);
- const show=guided&&(equal||done||k==='height')&&!s.proved&&!checked;
- box.hidden=!show;
- if(!show)return;
- if(box.childElementCount){
-  box.querySelector('#brVerify').disabled=!done;
-  return;
- }
- const unit=counting?'つ':({angle:'°',metre:'まい',centi:'cm',cube:'こ',edge:'ほん',height:'マス',diagonal:'つ',ratio:'cm',same:'cm',equal:'°',base:'cm²',half:'cm²'})[k];
- box.innerHTML='<div class="br-mini">とちゅうの かくにん</div><label for="brInput">'+brRuby(ask)+'</label><div class="br-row"><input id="brInput" inputmode="numeric" maxlength="3" autocomplete="off"><b>'+unit+'</b><button class="br-btn" type="button" id="brVerify">'+brRuby('{確|たし}かめる')+'</button></div><div id="brProbeHint" role="status"></div>';
- const input=$('#brInput');
- $('#brVerify').disabled=!done;
- function verify(){
-  if(!box.isConnected||box.hidden||checked||s.count!==q.params.steps)return;
-  const v=input.value.trim().normalize('NFKC');
-  if(!/^\d+$/.test(v)||Number(v)!==answer){
-   $('#brProbeHint').innerHTML=brRuby(hint);input.focus();input.select();resize();return;
-  }
-  if(equal){
-   s.totalKnown=true;
-   if(!counting){
-    box.replaceChildren();brIntroCheck(q,s);resize();return;
-   }
-   s.step=2;s.seen=3;bridgeLesson(q);readBridgeLesson(q);
-  }
-  s.proved=s.ready=true;box.hidden=true;
-  bridgeDraw(q);
-  if(q.params.book){
-   $('#questionPrompt').innerHTML=brRuby('{復習|ふくしゅう}　'+q.prompt_ruby);
-   if(settings.voice&&settings.volume&&!cmPromptGateLocked())speak(q.prompt);
-  }
-  resize();
- }
- $('#brVerify').onclick=verify;
- input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();verify()}};
+function brIntroSync(q,s){
+ const p=q.params,done=s.count===p.steps;
+ s.ready=p.book?!!(s.proved&&s.reviewDone):done&&(p.intro!=='equal'||s.step===2);
+ $('#answerStage')?.classList.toggle('br-wait',brGuided(q)&&!s.ready&&!checked);
 }
 function brBookTitle(q){
  return q.params.intro==='base'?'{長方形|ちょうほうけい}と{平行四辺形|へいこうしへんけい}の{面積|めんせき}は、なぜ{底辺|ていへん}×{高|たか}さ？':
@@ -5466,6 +5427,15 @@ function brBookDraw(q,s,svg){
   else{s.count=s.step=step;s.seen=Math.max(s.seen,step+1);bridgeLesson(q)}
   draw();if(!review)readBridgeLesson(q);
  }
+ const row=$('#brReviewRow');
+ row.hidden=review||n!==last||checked;
+ $('#brReview').onclick=()=>{
+  if(review||s.count!==last||checked||s.proved)return;
+  s.proved=true;s.compare=false;
+  $('#questionPrompt').innerHTML=brRuby('{復習|ふくしゅう}　'+q.prompt_ruby);
+  draw();
+  if(settings.voice&&settings.volume&&!cmPromptGateLocked())speak(q.prompt);
+ };
  demo.hidden=moving||(!half&&complete);again.hidden=checked;
  demo.disabled=checked;again.disabled=review?n===(half?0:1):!n&&!s.rows;
  demo.innerHTML=brRuby(simple?s.rows===3?'{平行四辺形|へいこうしへんけい}で{試|ため}す':'1{段|だん}{並|なら}べる　'+s.rows+'/3':
@@ -5495,17 +5465,17 @@ function brBookDraw(q,s,svg){
   cell.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();cell.onclick();svg.querySelector('[data-count="'+cell.dataset.count+'"]').focus()}};
  }
  again.onclick=()=>{
-  s.rows=0;selection=null;$('#brProbe').replaceChildren();
+  s.rows=0;selection=null;
   document.querySelectorAll('[data-choice]').forEach(el=>{el.classList.remove('selected');el.setAttribute('aria-pressed','false')});
   update(0);
  };
 }
 
 function brSession(all){
- const levels=[[],[],[],[],[],[]];
+ const levels=[[],[],[],[]];
  for(const q of all)if(levels[q.bridge_difficulty])levels[q.bridge_difficulty].push(q);
  const pick=list=>list.splice(Math.floor(Math.random()*list.length),1)[0];
- const result=[],used=new Set();
+ const result=[];
  while(levels[1].length&&result.length<2)result.push(pick(levels[1]));
  const links=result.map(q=>q.params.related);
  const target=levels[2].slice();
@@ -5516,34 +5486,27 @@ function brSession(all){
  // 卒業により片方の単元がなくても同じ難易度の未出問題を優先する。
  const spare=target.filter(q=>!result.includes(q));
  while(result.filter(q=>q.bridge_difficulty===2).length<2&&spare.length)result.push(pick(spare));
- for(const rank of [3,4,5]){
-  const pool=levels[rank],pair=[];
-  function choose(list){
-   const q=selectQuestions(list,1)[0];
-   pair.push(q);used.add(q.family);pool.splice(pool.indexOf(q),1);
-  }
-  // 導入の内容と結び付く問題を確保。残りは既存の習熟度による優先順位を使う。
-  for(const family of links){
-   if(used.has(family)||pair.length===2)continue;
-   const linked=pool.filter(q=>q.family===family);
-   if(linked.length)choose(linked);
-  }
-  while(pair.length<2&&pool.length){
-   const fresh=pool.filter(q=>!used.has(q.family));
-   const distinct=pool.filter(q=>!pair.some(x=>x.family===q.family));
-   choose(fresh.length?fresh:distinct.length?distinct:pool);
-  }
-  result.push(...pair);
+ // 前半に関連する演習と、別の単元の応用を1問ずつ。
+ const pool=levels[3],pair=[];
+ const linked=pool.filter(q=>links.includes(q.family));
+ if(pool.length){
+  const first=selectQuestions(linked.length?linked:pool,1)[0];
+  pair.push(first);
+  const rest=pool.filter(q=>q.id!==first.id);
+  const other=rest.filter(q=>q.family!==first.family);
+  const advanced=other.filter(q=>q.bridge_practice_order>=4);
+  if(rest.length)pair.push(selectQuestions(advanced.length?advanced:other.length?other:rest,1)[0]);
  }
+ result.push(...pair.sort((a,b)=>a.bridge_practice_order-b.bridge_practice_order));
  return result;
 }
 function brRankLabel(q){
  const n=q.bridge_difficulty;
  if(!n||!brGuided(q)||$('#brRank'))return;
- const titles=['','{基本|きほん}を{学|まな}ぶ','{仕組|しく}みを{試|ため}す','{図|ず}から{読|よ}み{取|と}る','{形|かたち}や{数|かず}を{比|くら}べる','{組|く}み{合|あ}わせて{考|かんが}える'];
+ const titles=['','やさしい','ふつう','むずかしめ'];
  const num=queue.slice(0,index+1).filter(x=>x.bridge_difficulty===n).length;
  const badge=document.createElement('div');badge.id='brRank';
- badge.innerHTML='<b>'+brRuby('{難易度|なんいど}')+' '+n+' / 5</b><span>'+brRuby(titles[n])+'</span><small>'+num+' / 2</small>';
+ badge.innerHTML='<b>'+brRuby('{難易度|なんいど}')+' '+n+' / 3</b><span>'+brRuby(titles[n])+'</span><small>'+num+' / 2</small>';
  $('#questionPrompt').before(badge);
 }
 function brIntroControls(q){
@@ -5556,7 +5519,7 @@ function brIntroControls(q){
  <div class="br-row"><button class="br-btn" type="button" id="brDemo">${brRuby(p.button)}</button>
  <button type="button" class="br-btn" id="brAgain">${brRuby('もとに{戻|もど}す')}</button></div>
  <div id="brBookNote" role="status" hidden></div>
- <div id="brProbe" hidden></div><div id="brMsg" role="status" class="br-msg"></div></div>`;
+ <div class="br-row" id="brReviewRow" hidden><button type="button" class="br-btn" id="brReview">${brRuby('{復習|ふくしゅう}へ')}</button></div><div id="brMsg" role="status" class="br-msg"></div></div>`;
 }
 // Capture on the board so rebuilding the moving SVG does not interrupt a drag.
 function brGrab(svg,el,name,move,release,key){
@@ -5684,11 +5647,13 @@ function brIntroDraw(q,s,svg){
  }
  svg.innerHTML=h;
  const demo=$('#brDemo'),again=$('#brAgain');
- demo.disabled=done;again.disabled=!n||s.proved;
+ const explain=k==='equal'&&done&&s.step===1;
+ s.proved=done&&!explain;
+ demo.disabled=done&&!explain;again.disabled=!n||checked;
  demo.innerHTML=brRuby(p.button)+(p.steps>1?'　'+n+'/'+p.steps:'');
  $('#brMsg').innerHTML=brRuby(s.proved?'{図|ず}を{見|み}て、{答|こた}えを{選|えら}ぼう。':'');
  function set(count){
-  if(!count){s.totalKnown=false;$('#brProbe').replaceChildren()}
+
   s.count=count;s.step=count===p.steps?1:0;s.seen=Math.max(s.seen,s.step+1);
   if(!count&&!checked){selection=null;document.querySelectorAll('[data-choice]').forEach(el=>{el.classList.remove('selected');el.setAttribute('aria-pressed','false')})}
   bridgeLesson(q);bridgeDraw(q);resize();
@@ -5732,7 +5697,12 @@ function brIntroDraw(q,s,svg){
    };
   }else if(s.proved)$('#brMsg').innerHTML=brRuby('1マスは1cm。1cmが4つで、{何|なん}cmかな？');
  }
- demo.onclick=()=>set(Math.min(p.steps,n+1));
+ if(explain)demo.innerHTML=brRuby('{式|しき}で{見|み}る');
+ demo.onclick=()=>{
+  if(checked)return;
+  if(!explain){set(Math.min(p.steps,n+1));return}
+  s.step=2;s.seen=3;bridgeLesson(q);bridgeDraw(q);resize();readBridgeLesson(q);
+ };
  again.onclick=()=>set(0);
 }
 
@@ -5807,19 +5777,16 @@ function brExplore(q,s){
  case 'turn':return [s.atGoal&&s.n*p.minute===60,
   !s.atGoal?'{長|なが}い{針|はり}を{緑|みどり}の○まで{動|うご}かそう。':
   '0から{緑|みどり}の○までが1つ{分|ぶん}になるように、{時計|とけい}を{等分|とうぶん}しよう。',
-  '1{周|しゅう}の{中|なか}に、'+p.minute+'{分|'+brMinuteReading(p.minute)+'}ぶんの{角|かく}はいくつある？',60/p.minute,
-  '60{分|ぷん}の{中|なか}に、'+p.minute+'{分|'+brMinuteReading(p.minute)+'}がいくつ{入|はい}るかな？','つ'];
+  '1{周|しゅう}は360°。{緑|みどり}の○までの{角度|かくど}を{考|かんが}えよう。'];
  case 'straight':return [s.balanced,
   '{線|せん}を{動|うご}かして、{赤|あか}と{青|あお}を{同|おな}じ{大|おお}きさにしよう。',
-  '180°を{半分|はんぶん}にしたよ。{片方|かたほう}は{何度|なんど}？',90,
-  '2つを{足|た}すと180°。180÷2を{考|かんが}えよう。','°'];
+  '{赤|あか}と{青|あお}を{合|あ}わせると180°。わかっている{角度|かくど}を{引|ひ}こう。'];
  case 'tri_sum':return [s.corners.length===3,
   '3つの{角|かく}を{下|した}の●に{集|あつ}めよう。あと'+(3-s.corners.length)+'つ。',
   '{形|かたち}が{変|か}わっても、{合計|ごうけい}は{同|おな}じかな？'];
  case 'poly_sum':return p.sides===4?[s.corners.length===4,'4つの{直角|ちょっかく}を{真|ま}ん{中|なか}に{集|あつ}めよう。',
    '1{周|しゅう}は{何度|なんど}？']:[s.diag,'{対角線|たいかくせん}を{引|ひ}いて、{三角形|さんかくけい}に{分|わ}けよう。',
-  '{色|いろ}のついた{三角形|さんかくけい}は{全部|ぜんぶ}でいくつ？',p.sides-2,
-  '{線|せん}の{本数|ほんすう}ではなく、{色|いろ}のついた{三角形|さんかくけい}を{数|かぞ}えよう。'];
+  '{三角形|さんかくけい}1つの{角|かく}の{合計|ごうけい}は180°だよ。'];
  case 'congruent':{
   const i=brTargets.findIndex(([x,y])=>s.piece&&Math.hypot(x-s.piece.x,y-s.piece.y)<2);
   const kind=p.kinds['ABC'[i]],ok=kind==='rot90'?s.rot===1&&!s.flip:kind==='flip'?s.flip&&s.rot===0:kind==='rot180flip'&&s.flip&&s.rot===2;
@@ -5829,21 +5796,18 @@ function brExplore(q,s){
    'タップで{回|まわ}すか、{長押|ながお}しで{裏返|うらがえ}して、3つの{頂点|ちょうてん}を{合|あ}わせよう。',
    '{向|む}きが{違|ちが}っても、3つの{頂点|ちょうてん}がぴったり{重|かさ}なったね。'];
  }
- case 'grid':return [s.areaSolved,!s.box?'{青|あお}い{形|かたち}のまわりを{囲|かこ}もう。':
+ case 'grid':return [s.cut&&s.placed?.length&&s.placed.every(x=>x>=0),!s.box?'{青|あお}い{形|かたち}のまわりを{囲|かこ}もう。':
   !s.cut?'わくの{中|なか}の{白|しろ}いところをぬろう。':
   s.placed?.every(x=>x>=0)?'{右|みぎ}のオレンジは{何|なん}cm²かな？':'オレンジだけを{右|みぎ}へ{動|うご}かそう。',
   'わく{全体|ぜんたい}からオレンジを{引|ひ}くと、{青|あお}だけが{残|のこ}るよ。'];
  case 'rect':return [s.rows>=2,'マスを2{段|だん}まで{並|なら}べて、{増|ふ}え{方|かた}を{見|み}よう。',
-  '{下|した}の2{段|だん}を{合|あ}わせると、マスは{何個|なんこ}？',2*p.b,
-  '1{段|だん}に'+p.b+'{個|こ}。もう1{段|だん}も{同|おな}じ{数|かず}だよ。','{個|こ}'];
+  '1{段|だん}のマスの{数|かず}に、{段|だん}の{数|かず}をかけよう。'];
  case 'tri_half':return [s.copy&&!(s.tiling&&s.metre),'{同|おな}じ{三角形|さんかくけい}をもう1つ{合|あ}わせよう。'+(s.tiling&&s.metre?'「1cm²を{置|お}く」に{戻|もど}そう。':''),
-  '2つ{合|あ}わせた{形|かたち}の{面積|めんせき}は{何|なん}cm²？',p.b*p.h,
-  'まだ{半分|はんぶん}にしないよ。{底辺|ていへん}×{高|たか}さを{計算|けいさん}しよう。','cm²'];
+  'できた{形|かたち}の{広|ひろ}さの{半分|はんぶん}が、{青|あお}い{三角形|さんかくけい}の{面積|めんせき}だよ。'];
  case 'para':return [s.move>=99,'{左|ひだり}のオレンジの{三角形|さんかくけい}を{右端|みぎはし}まで{動|うご}かして、{長方形|ちょうほうけい}を{作|つく}ろう。',
   'できた{長方形|ちょうほうけい}のたてとよこをかけよう。'];
  case 'cubes':return [s.layers>=2,'{積|つ}み{木|き}を{上|うえ}にひいて2{段|だん}{以上|いじょう}にして、{隠|かく}れる{積|つ}み{木|き}を{見|み}つけよう。',
-  '「うえから」の{図|ず}にマスはいくつある？',p.a*p.b,
-  '「うえから」の{図|ず}のマスを、1{列|れつ}ずつ{数|かぞ}えよう。','{個|こ}'];
+  '1{段|だん}の{数|かず}に、{段|だん}の{数|かず}をかけよう。'];
  case 'times':return [brTwin(p)?!!s.twin?.joined:p.kind==='tri'?!!s.place:s.place===p.big/p.small,
   brTwin(p)?brTwinGoal(s.twin):p.kind==='tri'?'{右|みぎ}の{三角形|さんかくけい}を{分|わ}けよう。':
   p.kind==='bar'?'{青|あお}い{棒|ぼう}と{同|おな}じ{長|なが}さになるまで、{短|みじか}い{棒|ぼう}を{並|なら}べよう。':'{右|みぎ}のわくがうまるまで、{左|ひだり}の{長方形|ちょうほうけい}を{並|なら}べよう。',
@@ -5851,70 +5815,21 @@ function brExplore(q,s){
  }
 }
 function brGuideSync(q){
- if(q.params.intro){
-  const s=bridgeState(q);
-  brIntroCheck(q,s);
-  $('#answerStage')?.classList.toggle('br-wait',brGuided(q)&&!s.ready&&!checked);
-  return;
+ const s=bridgeState(q);
+ if(q.params.intro){brIntroSync(q,s);return}
+ const title=$('#brGoal'),stage=$('#answerStage');
+ if(!title||!stage||!brGuided(q)||checked)return;
+ const task=brExplore(q,s);
+ if(!task)return;
+ const [done,action,goal]=task;
+ if(done&&!s.ready&&q.params.lab==='straight'&&s.t){
+  s.t=0;bridgeDraw(q);return;
  }
- const box=$('#brGuide');
- if(!box||!brGuided(q)||checked)return;
- const s=bridgeState(q),stage=$('#answerStage'),task=brExplore(q,s);
- if(!task||!stage)return;
- const [done,action,question,value,hint,unit='']=task;
- if(!done&&(q.params.assemble||value==null||q.params.lab==='tri_half'))s.explored=s.ready=false;
- if(done)s.explored=true;
- 
- if(s.explored&&value==null)s.ready=true;
+ s.explored=s.ready=!!done;
  stage.classList.toggle('br-wait',!s.ready);
- const title=$('#brGoal'),line=s.ready?(value==null?question:'{図|ず}を{見|み}て、{答|こた}えを{選|えら}ぼう。'):s.explored?({
- tri_half:'{青|あお}とオレンジを{合|あ}わせた{広|ひろ}さを{考|かんが}えよう。',
- turn:'{緑|みどり}の○までを1つ{分|ぶん}として{数|かぞ}えよう。',
- straight:'{赤|あか}と{青|あお}が{同|おな}じ{大|おお}きさになったね。',
- cubes:'「うえから」の{図|ず}で1{段|だん}を{見|み}よう。',
- poly_sum:'{線|せん}で{分|わ}けた{形|かたち}を{見|み}よう。',rect:'{下|した}から2{段|だん}だけを{見|み}よう。'
- }[q.params.lab]||action):action;
+ const line=done?goal:action;
  if(title.dataset.line!==line){title.dataset.line=line;title.innerHTML=brRuby(line)}
- const step=s.ready?'ready':s.explored?'think':'act';
- if(box.dataset.step===step)return;
- box.dataset.step=step;
- if(step==='act'||value==null){box.hidden=true;box.innerHTML='';return}
- box.hidden=false;
- if(s.ready){
-  box.innerHTML=brRuby(value==null?question:'✓ '+brReason(q.params,value));
-  return;
- }
- box.innerHTML='<div class="br-mini">とちゅうの かくにん</div><label for="brNumber">'+brRuby(question)+'</label><div class="br-row"><input id="brNumber" type="text" inputmode="numeric" maxlength="3" autocomplete="off"><b>'+brRuby(unit)+'</b><button type="button" class="br-btn" id="brTry">'+brRuby('{確|たし}かめる')+'</button></div><div role="status" id="brTip"></div>';
- const field=$('#brNumber');
- function attempt(){
-  const raw=field.value.trim().normalize('NFKC');
-  if(!/^\d+$/.test(raw)||Number(raw)!==value){
-   $('#brTip').innerHTML=brRuby(raw?hint:'□に{数字|すうじ}を{入|い}れよう。');
-   field.focus();field.select();resize();return;
-  }
-  s.ready=true;
-  if(q.params.lab==='straight'){
-   s.t=0;bridgeDraw(q);
-  }
-  brGuideSync(q);resize();
- }
- $('#brTry').onclick=attempt;
- field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();attempt()}};
 }
-function brReason(p,v){
- switch(p.lab){
- case 'turn':return '1{周|しゅう}を'+v+'{等分|とうぶん}したから、1つ{分|ぶん}の{角度|かくど}は360°÷'+v+'。';
- case 'straight':return '90°が2つで180°。{線|せん}を{戻|もど}しても、{合計|ごうけい}は180°だよ。';
- case 'tri_sum':return p.angles.join('°＋')+'°＝180°。3つの{角|かく}で{一直線|いっちょくせん}だね。';
- case 'poly_sum':return p.sides===4?'{半周|はんしゅう}と{半周|はんしゅう}を{合|あ}わせて、ちょうど1{周|しゅう}だね。':'{三角形|さんかくけい}が'+v+'つ。{角|かく}の{合計|ごうけい}は180°×'+v+'だね。';
- case 'rect':return '2{段|だん}で'+v+'{個|こ}。1{段|だん}{増|ふ}えるたびに'+p.b+'{個|こ}ずつ{増|ふ}えるね。';
- case 'tri_half':return '2つで'+v+'cm²。{同|おな}じ{三角形|さんかくけい}だから、1つはその{半分|はんぶん}だね。';
- case 'para':return 'たては'+v+'cm。{切|き}って{移|うつ}しても、{広|ひろ}さは{変|か}わらないね。';
- case 'cubes':return '1{段|だん}に'+v+'{個|こ}。{見|み}えなくなっても、どの{段|だん}も'+v+'{個|こ}ずつだよ。';
- case 'times':return v+'cmが1つ{分|ぶん}。'+p.big+'cmの{中|なか}にいくつ{分|ぶん}あるかな？';
- }
-}
-
 function bridgeLabControls(q){
  if(q.params.intro)return brIntroControls(q);
  const p=q.params,lab=p.lab,B=k=>`<button type="button" class="br-btn" data-br="${k}">${brRuby(BR_TEXT[k])}</button>`;
@@ -5927,7 +5842,7 @@ function bridgeLabControls(q){
  else if(lab==='congruent')tools=`<div class="br-gestures">${brRuby('{青|あお}い{三角形|さんかくけい}を{指|ゆび}で{動|うご}かそう。')}<br>${brRuby('タップで90°{回転|かいてん}　{長押|ながお}しで{裏返|うらがえ}す')}</div><div class="br-row">${B('reset')}</div>`;
  else if(lab==='grid')tools=`<div class="br-cut-tools">
  <div class="br-row">${p.cuts.length===4?B('square')+B('long'):''}${B('reset')}</div>
- <div id="brAreaWork" hidden><div>${brRuby('ひくところ（オレンジ）　たて × よこ')}</div><label><span id="brAreaExpr"></span><input id="brAreaValue" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="オレンジの面積"> cm²</label><div id="brAreaReply" role="status"></div></div>
+ <div id="brAreaWork" hidden><div id="brAreaExpr"></div><div id="brAreaReply" role="status"></div></div>
  <div class="br-row">${B('box')}${B('cut')}</div></div>`;
  else if(lab==='rect')tools=`<div class="br-row">${B('row')}${B('reset')}</div>`;
  else if(lab==='tri_half')tools=`<div class="br-tile-tools"><div id="brTileCount" aria-live="polite">1マス ＝ 1cm²</div>
@@ -5937,7 +5852,7 @@ function bridgeLabControls(q){
  else if(lab==='cubes')tools=`<div class="br-row">${B('reset')}</div>`;
  else if(brTwin(p))tools=`<div class="br-row">${B('reset')}</div>`;
  else if(lab==='times')tools=`<div class="br-row">${B(p.kind==='tri'?'split':p.kind==='bar'?'bars':'place')}${B('reset')}</div>`;
- return `<div class="br" id="bridgeLab" data-question="${esc(q.id)}" data-lab="${p.lab}">${brGuided(q)?'<div id="brGoal" role="status"></div><div id="brGuide" hidden></div>':''}<div class="br-lesson"><div class="br-tag" style="display:flex;align-items:center;gap:6px">${brRuby(BR_TEXT.lesson)} <span id="brStepNo"></span><button type="button" id="brListen">🔊 ${brRuby("{説明|せつめい}を{聞|き}く")}</button></div><p id="brLessonText" class="br-text"></p><div id="brSpeechNote" role="status" style="color:#904218;font-size:14px" hidden></div><div class="br-row br-nav"><button type="button" class="br-btn" id="brPrev">${brRuby(BR_TEXT.prev)}</button><button type="button" class="br-btn" id="brNext">${brRuby(BR_TEXT.next)}</button></div></div><svg id="brBoard" class="br-board" width="360" height="280" viewBox="0 0 360 280" role="${(brTwin(p)||lab==='tri_half'||lab==='grid'||(p.base&&lab==='congruent'))?'group':'img'}" aria-label="${esc(q.skill)}"></svg>${['turn','straight'].includes(lab)?bridgeTurnTools(lab==='straight') : ''}${tools}<p id="brMsg" class="br-msg" role="status"></p></div>`;
+ return `<div class="br" id="bridgeLab" data-question="${esc(q.id)}" data-lab="${p.lab}">${brGuided(q)?'<div id="brGoal" role="status"></div>':''}<div class="br-lesson"><div class="br-tag" style="display:flex;align-items:center;gap:6px">${brRuby(BR_TEXT.lesson)} <span id="brStepNo"></span><button type="button" id="brListen">🔊 ${brRuby("{説明|せつめい}を{聞|き}く")}</button></div><p id="brLessonText" class="br-text"></p><div id="brSpeechNote" role="status" style="color:#904218;font-size:14px" hidden></div><div class="br-row br-nav"><button type="button" class="br-btn" id="brPrev">${brRuby(BR_TEXT.prev)}</button><button type="button" class="br-btn" id="brNext">${brRuby(BR_TEXT.next)}</button></div></div><svg id="brBoard" class="br-board" width="360" height="280" viewBox="0 0 360 280" role="${(brTwin(p)||lab==='tri_half'||lab==='grid'||(p.base&&lab==='congruent'))?'group':'img'}" aria-label="${esc(q.skill)}"></svg>${['turn','straight'].includes(lab)?bridgeTurnTools(lab==='straight') : ''}${tools}<p id="brMsg" class="br-msg" role="status"></p></div>`;
 }
 function brArc(cx,cy,r,a0,a1,fill){const p=a=>[cx+r*Math.cos(a*Math.PI/180),cy-r*Math.sin(a*Math.PI/180)];const [x0,y0]=p(a0),[x1,y1]=p(a1),large=Math.abs(a1-a0)>180?1:0,sweep=a1>a0?0:1;return `<path d="M${cx} ${cy}L${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${large} ${sweep} ${x1.toFixed(1)} ${y1.toFixed(1)}Z" fill="${fill}"/>`}
 function brPlain(s){return String(s).replace(/\{([^|{}]+)\|[^{}]+\}/g,'$1')}
@@ -6267,21 +6182,8 @@ function brDrawCuts(q,s,svg){
  const fill=$('#brAreaWork');
  fill.hidden=!done;
  if(done){
-  $('#brAreaExpr').textContent=h+' × '+w+' ＝ ';
-  const field=$('#brAreaValue'),reply=$('#brAreaReply');
-  field.value=s.areaSolved?String(h*w):'';reply.textContent='';
-  if(s.areaSolved)reply.innerHTML=brRuby(`{青|あお}だけなら ${p.h*p.w} − ${h*w} ＝ ？ cm²`);
-  field.oninput=()=>{
-   const v=field.value.trim().normalize('NFKC');
-   const hit=Number(v)===h*w;
-   if(brGuided(q)){
-    s.areaSolved=hit;
-    if(!hit){selection=null;document.querySelectorAll('[data-choice]').forEach(b=>{b.classList.remove('selected');b.setAttribute('aria-pressed','false')})}
-    brGuideSync(q);
-   }
-   reply.innerHTML=!v?'':brRuby(hit?`{青|あお}い{部分|ぶぶん}は ${p.h*p.w} − ${h*w} ＝ ？ cm²`:'たてと よこを もういちど！');
-   resize();
-  };
+  $('#brAreaExpr').textContent='オレンジ　'+h+' × '+w+' ＝ '+h*w+'cm²';
+  $('#brAreaReply').innerHTML=brRuby(`{青|あお}だけなら ${p.h*p.w} − ${h*w} ＝ ？ cm²`);
  }
  let drag=null;
  function point(e){return new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())}
@@ -6298,7 +6200,7 @@ function brDrawCuts(q,s,svg){
  function commit(i,j){
   if(j===at[i])return;
   if(checked)return;
-  s.areaSolved=false;selection=null;
+  selection=null;
   at[i]=j;
   const was=s.step;
   s.step=at.every(v=>v>=0)?2:1;s.seen=Math.max(s.step+1,s.seen);
@@ -7080,7 +6982,7 @@ function setupBridgeLab(q){
  document.querySelectorAll('[data-br-n]').forEach(b=>b.onclick=()=>{s.n=Number(b.dataset.brN);redraw()});
  document.querySelectorAll('[data-br]').forEach(b=>b.onclick=()=>{const k=b.dataset.br;
   if(k==='reset'){if(checked)return;if(p.lab==='times'||p.lab==='tri_half'||p.lab==='rect'){s.explored=s.ready=false;selection=null;}if(brTwin(p)||p.lab==='grid'||(p.lab==='poly_sum'&&p.sides===4)){
-   s.areaSolved=false;
+   
    if(checked)return;
    s.explored=false;s.ready=false;s.step=0;selection=null;bridgeLesson(q);
    document.querySelectorAll('[data-choice]').forEach(el=>{el.classList.remove('selected');el.setAttribute('aria-pressed','false')});
@@ -7088,7 +6990,7 @@ function setupBridgeLab(q){
   else if(k==='mark')s.mark=!s.mark;else if(k==='diag')s.diag=true;
   else if(k==='square'||k==='long'){
    if(!!s.long===(k==='long'))return;
-   s.long=k==='long';s.placed=null;s.areaSolved=false;selection=null;s.step=1;bridgeLesson(q);
+   s.long=k==='long';s.placed=null;selection=null;s.step=1;bridgeLesson(q);
   }
   else if(k==='box'){s.box=true;s.step=1;s.seen=Math.max(s.seen,2);bridgeLesson(q);readBridgeLesson(q)}else if(k==='cut'&&s.box){s.cut=true;s.step=1;bridgeLesson(q)}else if(k==='row')s.rows=Math.min(p.a,s.rows+1);
   else if(k==='tiles'||k==='metre'){
@@ -7137,12 +7039,7 @@ BRIDGE_LAB_CSS += '''
 #bridgeLab:has(#brDemo) .br-tag{display:flex;align-items:center;gap:10px}
 .br-measure .br-length{fill:currentColor}
 .br-mini{font-size:13px;line-height:1.5;color:#316655;margin-bottom:4px}
-#brProbe{background:#e6f5ef;border-radius:14px;line-height:2;padding:8px;text-align:center;color:#164c44;font-size:17px;font-weight:bold}
-#brInput{width:86px;height:44px;text-align:center;font-size:20px;border:2px solid #377a6a;border-radius:10px;background:white;color:#123}
-#brProbeHint{color:#864305}
 #brSide,#brHeight,#brBoard:has(#brAngleGrip) text{pointer-events:none}
-#brVerify{background:#186b57;color:white}
-#brVerify:disabled{background:#dae3df;color:#566861;opacity:1;cursor:not-allowed}
 #bridgeLab:has(#brDemo) #brLessonText{font-size:16px}
 #brDemo{background:#156555;color:white}
 #brDemo:disabled{opacity:.7}
@@ -7153,21 +7050,15 @@ BRIDGE_LAB_CSS += '''
 #brRank rt{font-size:.54em}
 #answerStage.br-wait{display:none!important}
 .br:has(#brGoal){padding-top:0}
-#brGoal,#brGuide{background:#e6f4ef;color:#124f43;border-radius:12px;padding:8px 12px;line-height:1.95;font-weight:700;font-size:16px}
-#brGoal{grid-row:1}
+#brGoal{background:#e6f4ef;color:#124f43;border-radius:12px;padding:8px 12px;line-height:1.95;font-weight:700;font-size:16px}
+#brReviewRow[hidden]{display:none}#brReview{background:#146455;color:white}#brGoal{grid-row:1}
 .br:has(#brGoal) .br-board{grid-row:2}
 .br:has(#brGoal)>:is(.br-turn,.br-tile-tools,.br-gestures,.br-cut-tools,.br-msg){grid-row:auto}
 .br:has(#brGoal) .br-lesson{order:5}
-#brGuide{order:4;text-align:center}
-#brGuide .br-row{align-items:center;margin:6px 0}
-#brNumber{font:inherit;width:76px;min-height:44px;background:white;border:2px solid #438476;border-radius:10px;text-align:center;color:#123832}
-#brTry{touch-action:manipulation;background:#146455;color:white}
-#brTip{color:#874513}
 #bridgeLab[data-lab=grid] .br-board{touch-action:none}
 #bridgeLab[data-lab=grid] #brAreaWork{line-height:1.9;font-size:16px;background:#fffbf5;border:1px solid #e5d3b8}
 #bridgeLab[data-lab=grid] #brAreaReply:not(:empty){color:#06478d;background:#e6f2ff;font-weight:bold;border-radius:7px}
 #bridgeLab[data-lab=grid] #brAreaReply{font-size:18px}
-#bridgeLab[data-lab=grid] #brAreaValue{font-size:18px;min-height:44px}
 #bridgeLab[data-lab=grid] .br-cut-tools button{padding:5px 9px}
 #bridgeLab[data-lab=grid] .br-cut-tools .br-row:has(> button:only-child[hidden]){display:none}
 #bridgeLab{overflow-anchor:none;row-gap:8px}
@@ -7188,8 +7079,6 @@ BRIDGE_LAB_CSS += '''
 #bridgeLab .br-tag{flex-wrap:wrap}
 #bridgeLab .br-board{user-select:none;-webkit-user-select:none}
 #bridgeLab .br-btn{touch-action:manipulation}
-#bridgeLab #brGuide,#bridgeLab #brProbe{font-size:16px;line-height:1.95}
-#bridgeLab #brGuide label,#bridgeLab #brProbe label{display:block;margin:3px auto}
 #bridgeLab .br-mini{letter-spacing:.06em}
 #bridgeLab .br-msg:empty{min-height:0}
 #bridgeLab [data-count]:focus-visible,#bridgeLab [tabindex]:focus-visible{outline:3px solid #00796b}
@@ -7205,7 +7094,7 @@ def _bridge_lab_frontend(frontend):
          $('#geometryReplay').onclick=()=>"""),
         ("return selectedMode!=='challenge'||q.is_calculation===calculation;", "if(q.visual==='bridge_lab'&&(q.is_calculation||q.params?.intro)&&selectedMode==='learn')return false;return selectedMode!=='challenge'||q.is_calculation===calculation;"),
         ("function newQuestion(){partitionState=null;", "function newQuestion(){if(bridgeQuestion(current()))delete bridgeStore[current().id+'|'+index];partitionState=null;"),
-        ("const description=calculationChallenge?'':", "const description=mode==='challenge'&&!calculationChallenge&&key==='preintermediate'?'<small>難易度1〜5を2問ずつ。基本の言葉 → 面積の実習と復習 → 3段階の演習</small>':calculationChallenge?(key==='preintermediate'?'<small>角度・合同・面積・体積・何倍</small>':''):"),
+        ("const description=calculationChallenge?'':", "const description=mode==='challenge'&&!calculationChallenge&&key==='preintermediate'?'<small>全6問　やさしい → ふつう → むずかしめ（各2問）</small>':calculationChallenge?(key==='preintermediate'?'<small>角度・合同・面積・体積・何倍</small>':''):"),
         ('</head>', '<style>' + BRIDGE_LAB_CSS + '</style></head>'),
         ('// Spatial puzzles use the same answer', BRIDGE_LAB_JS + '\n// Spatial puzzles use the same answer'),
         ("function renderQuestion(){if(current().family==='circle_partition')",
@@ -7245,7 +7134,8 @@ def _bridge_lab_frontend(frontend):
                                 "default:console.error('Unknown geometry visual',q.id,q.visual);s=tx(w/2,160,'図を表示できません');")
     frontend=frontend.replace("function check(){if(checked)return;","function check(){if(checked)return;if(brGuided(current())&&!bridgeState(current()).ready)return;if(current().params?.assemble){if(cmPromptGateLocked()||bridgeState(current()).corners?.length!==3)return;selection=current().answer;}")
     frontend=frontend.replace("queue=selectQuestions(mode==='review'?targets:all);","queue=k==='preintermediate'&&mode==='challenge'&&!calculationChallenge?[]:selectQuestions(mode==='review'?targets:all);")
-    return _cm_choice_shuffle_frontend(frontend.replace(">ver.19</div></main>", ">ver.43</div></main>"))
+    frontend=frontend.replace('1回${SESSION_QUESTIONS}問。${guidance}', "${mode==='challenge'&&!calculationChallenge?'準中級は6問、ほかの級は'+SESSION_QUESTIONS+'問。':'1回'+SESSION_QUESTIONS+'問。'}${guidance}")
+    return _cm_choice_shuffle_frontend(frontend.replace(">ver.19</div></main>", ">ver.45</div></main>"))
 
 
 def _cm_choice_shuffle_frontend(frontend):
