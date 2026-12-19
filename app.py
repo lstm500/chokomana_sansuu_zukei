@@ -5247,7 +5247,7 @@ def bridge_introductions():
             lesson=['{底辺|ていへん}が4cm、{高|たか}さが3cmの{三角形|さんかくけい}です。{同|おな}じものを{半回転|はんかいてん}させて、もう1つ{合|あ}わせよう。',
                     '2つで{平行四辺形|へいこうしへんけい}ができたね。{底辺|ていへん}と{高|たか}さは、もとの{三角形|さんかくけい}と{同|おな}じだよ。',
                     '{長方形|ちょうほうけい}に{直|なお}すと、2つ{分|ぶん}の{面積|めんせき}は4×3。{同|おな}じ{広|ひろ}さが2つだから、1つ{分|ぶん}は2で{割|わ}るよ。']
-            lesson.insert(2,'2つをまとめて、1つの{平行四辺形|へいこうしへんけい}として{見|み}よう。{左|ひだり}のはしを{右|みぎ}の{点線|てんせん}まで{動|うご}かそう。')
+            lesson.insert(2,'オレンジの{三角形|さんかくけい}はそのまま。{青|あお}い{三角形|さんかくけい}の{左|ひだり}のはしを{右|みぎ}の{点線|てんせん}まで{動|うご}かそう。')
             discover='同じ三角形2つで底辺と高さが同じ平行四辺形になるので、1つ分は底辺×高さ÷2。'
             operation='同じ三角形をもう1つ合わせて、長方形に直そう。'
         else:
@@ -5368,6 +5368,7 @@ function brBookTitle(q){
  '{三角形|さんかくけい}の{面積|めんせき}は、なぜ{底辺|ていへん}×{高|たか}さ÷2？';
 }
 
+const BR_AREA_CELL='#a4d4f5';
 function brBookDraw(q,s,svg){
  const p=q.params,half=p.intro==='half',review=s.proved||!brGuided(q);
  const last=p.steps,n=review?(s.reviewStep??(half?0:1)):(s.count||0);
@@ -5378,15 +5379,20 @@ function brBookDraw(q,s,svg){
  const demo=$('#brDemo'),again=$('#brAgain'),note=$('#brBookNote');
  const poly=(pts,fill,stroke='#265d58')=>brPoly(pts.map(([a,b])=>[x+a*u,y-b*u]),'fill="'+fill+'" stroke="'+stroke+'" stroke-width="2"');
  const A=[0,0],B=[b,0],C=[1,h],D=[b+1,h],F=[1,0],G=[b+1,0];
- const blue='#a4d4f5',orange='#ffcd84';
+ const blue=BR_AREA_CELL,orange='#ffcd84',pieceColor=half?blue:'#85d7be';
+ const body=half?poly([F,B,C],blue)+'<g id="brSecondTriangle">'+poly([B,D,C],orange)+'</g>':poly([F,B,D,C],blue);
+ const numbers=()=>brText(x+(b+1)*u/3,y-h*u/3+5,'①')+brText(x+(2*b+2)*u/3,t+h*u/3+5,'②');
+ const origin='<g id="brCutOrigin" pointer-events="none" stroke-dasharray="5 4">'+poly([A,F,C],'none','#38776b')+'</g>';
  let html='';
  function grid(X,active){
   let result='';
   for(let j=0;j<h;j++)for(let i=0;i<b;i++){
    const id=j*b+i,xx=X+i*u,yy=y-(j+1)*u;
    const at=(review?s.reviewMarks||[]:s.marks||[]).indexOf(id);
-   const fill=active?(at>=0?'#ffdb77':'#cbe8f6'):j<s.rows?(j%2?'#95d9c1':blue):'none';
+   const onPiece=active&&(half||i===b-1);
+   const fill=onPiece?'transparent':active&&at>=0?'#ffdb77':(active||j<s.rows)?BR_AREA_CELL:'none';
    result+=`<rect x="${xx}" y="${yy}" width="${u}" height="${u}" fill="${fill}" stroke="#436c70" ${active?'data-count="'+id+'" tabindex="0" role="button" aria-label="下から'+(j+1)+'段目、左から'+(i+1)+'個目" aria-pressed="'+(at>=0)+'" style="cursor:pointer;touch-action:manipulation"':''}/>`;
+   if(onPiece&&at>=0)result+=`<rect pointer-events="none" x="${xx+2}" y="${yy+2}" width="${u-4}" height="${u-4}" fill="none" stroke="#ffdb77" stroke-width="4"/><circle pointer-events="none" cx="${xx+u/2}" cy="${yy+u/2}" r="10" fill="#ffdb77"/>`;
    if(active&&at>=0)result+='<g pointer-events="none">'+brText(xx+u/2,yy+u/2+5,at+1,'br-small')+'</g>';
   }
   return result;
@@ -5396,18 +5402,20 @@ function brBookDraw(q,s,svg){
   html=poly([A,B,C],blue);
   if(pair)html+=poly([B,D,C],orange);
   else if(review)html+='<g stroke-dasharray="5 5" opacity=".69">'+poly([B,D,C],'none','#a66219')+'</g>';
-  if(pair)html+=brText(180,26,'① ＋ ②')+brText(x+(b+1)*u/3,y-h*u/3+5,'①')+brText(x+(2*b+2)*u/3,t+h*u/3+5,'②');
+  if(pair)html+=brText(180,26,'① ＋ ②')+numbers();
  }else if(moving){
-  html=poly([F,B,D,C],blue)+'<g stroke-dasharray="5 4">'+poly([B,G,D],'#f7fbfb','#568c83')+'</g>';
-  html+='<g id="brCutGrip">'+poly([A,F,C],'#85d7be')+'<path d="M'+x+' '+y+'L'+(x+u)+' '+t+'" fill="none" stroke="transparent" stroke-width="24"/>'+brText(x+.68*u,y-19,'→')+'</g>';
+  html=origin+body+'<g stroke-dasharray="5 4">'+poly([B,G,D],'#f7fbfb','#568c83')+'</g>';
+  if(half)html+=brText(180,26,'① ＋ ②')+numbers();
+  html+='<g id="brCutGrip">'+poly([A,F,C],pieceColor)+'<path d="M'+x+' '+y+'L'+(x+u)+' '+t+'" fill="none" stroke="transparent" stroke-width="24"/>'+brText(x+.68*u,y-19,'→')+'</g>';
  }else if(complete){
-  html=grid(x+u,true)+brText(180,26,'1マス ＝ 1cm²');
+  html=origin+body+'<g id="brCutPlaced" pointer-events="none">'+poly([B,G,D],pieceColor)+'</g>'+
+       grid(x+u,true)+brText(180,26,'1マス ＝ 1cm²');
  }
  if(!simple&&!pair&&!complete)html+='<path pointer-events="none" d="M'+(x+u)+' '+t+'V'+y+'m0 -12h12v12" fill="none" stroke="#a33720" stroke-dasharray="4 2" stroke-width="2.5"/>';
  const left=x+(complete?u:0);
- const lx=left-6;
+ const lx=x-6;
  html+='<path d="M'+lx+' '+t+'v'+(y-t)+'m-4 0h8m-8 '+(t-y)+'h8" stroke="#ac4030" stroke-width="2" fill="none"/>';
- html+='<g pointer-events="none">'+brText(left-30,(t+y)/2+5,h+'cm','br-label br-red')+brText(left+b*u/2,227,b+'cm')+'</g>';
+ html+='<g pointer-events="none">'+brText(x-30,(t+y)/2+5,h+'cm','br-label br-red')+brText(left+b*u/2,227,b+'cm')+'</g>';
  svg.innerHTML=html;
  $('#brLessonText').closest('.br-lesson').hidden=review;
  $('#questionPrompt').innerHTML=brRuby(review?'{復習|ふくしゅう}　'+q.prompt_ruby:brBookTitle(q));
@@ -5416,8 +5424,9 @@ function brBookDraw(q,s,svg){
  if(review)$('#answerStage .answer-title').innerHTML=brRuby(half?'{青|あお}い{三角形|さんかくけい}1つの{面積|めんせき}は？':'もとの{平行四辺形|へいこうしへんけい}の{面積|めんせき}は？');
  const guidance=single?'{青|あお}と{同|おな}じ{三角形|さんかくけい}をもう1つ{合|あ}わせよう。':
   pair?'{青|あお}とオレンジの2まいで、1つの{平行四辺形|へいこうしへんけい}。':
+  moving&&half?'①の{左|ひだり}のはしを、{矢印|やじるし}のほうへ{動|うご}かそう。':
   moving?'{左|ひだり}の{緑|みどり}のところを、{右|みぎ}の{点線|てんせん}まで{動|うご}かそう。':
-  simple?'':'マスをタップして{数|かぞ}えよう。もう1{回|かい}でとりけせるよ。';
+  simple?'':(half?'①の{青|あお}いところが、{左|ひだり}の{点線|てんせん}から{右|みぎ}へ{移|うつ}ったよ。':'{左|ひだり}の{点線|てんせん}は、{緑|みどり}の{三角形|さんかくけい}があったところだよ。')+'マスをタップして{数|かぞ}えよう。もう1{回|かい}でとりけせるよ。';
  note.innerHTML=brRuby(guidance)+(complete?'<div><b id="brTally">かぞえたマス　'+(review?s.reviewMarks||[]:s.marks||[]).length+' こ</b></div>':'');
  if(complete&&half)note.innerHTML+=brRuby('この{長方形|ちょうほうけい}は、もとの{三角形|さんかくけい}2つ{分|ぶん}。');
  function draw(){bridgeDraw(q);resize()}
@@ -5455,13 +5464,13 @@ function brBookDraw(q,s,svg){
   },ok=>{if(ok&&offset>=b*u*.81)update(last);else grip.removeAttribute('transform')},()=>update(last));
  }
  for(const cell of svg.querySelectorAll('[data-count]')){
-  cell.onclick=e=>{if(e?.detail)return;
+  cell.onclick=e=>{if(e&&(e.detail||performance.now()-s.lastCellUp<400))return;
    const v=+cell.dataset.count,marks=review?(s.reviewMarks||=[]):(s.marks||=[]),at=marks.indexOf(v);
    if(at<0)marks.push(v);else marks.splice(at,1);
    brBookDraw(q,s,svg);
   };
   cell.onpointerdown=e=>{if(e.isPrimary&&e.button===0){e.preventDefault();cell.setPointerCapture(e.pointerId)}};
-  cell.onpointerup=e=>{if(e.isPrimary&&cell.hasPointerCapture(e.pointerId)&&document.elementFromPoint(e.clientX,e.clientY)===cell)cell.onclick()};
+  cell.onpointerup=e=>{if(e.isPrimary&&cell.hasPointerCapture(e.pointerId)&&document.elementFromPoint(e.clientX,e.clientY)===cell){s.lastCellUp=performance.now();cell.onclick()}};
   cell.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();cell.onclick();svg.querySelector('[data-count="'+cell.dataset.count+'"]').focus()}};
  }
  again.onclick=()=>{
@@ -5562,11 +5571,12 @@ function brIntroDraw(q,s,svg){
  const dot=(x,y)=>`<circle cx="${x}" cy="${y}" r="6" fill="#125749"/>`;
  const label=(x,y,t)=>brText(x,y,t,'br-label');
  let h='';
+ const corners=[[72,49],[288,49],[288,193],[72,193]];
  if(k==='metre'||k==='centi'){
   const cols=k==='metre'?3:2,u=74,x=180-cols*u/2,unit=cols===3?'m':'cm';
   for(let j=0;j<2;j++)for(let i=0;i<cols;i++){
    const filled=j*cols+i<(cols===3?n*cols:n),X=x+i*u,Y=46+j*u;
-   h+=`<rect x="${X}" y="${Y}" width="74" height="74" stroke="${dark}" stroke-width="2" fill="${filled?(j?blue:green):'#f3f6f6'}"/>`;
+   h+=`<rect x="${X}" y="${Y}" width="74" height="74" stroke="${dark}" stroke-width="2" fill="${filled?BR_AREA_CELL:'#f3f6f6'}"/>`;
    if(filled)h+=label(X+37,Y+44,'1'+unit+'²');
   }
   // 上・左は図全体、下・右は右下の同じ1マスの辺を示す。
@@ -5609,14 +5619,23 @@ function brIntroDraw(q,s,svg){
   h+=dot(180,35);
   if(!n)h+='<circle id="brStart" cx="180" cy="35" r="24" fill="transparent" style="touch-action:none;cursor:grab"/>';
  }else if(k==='edge'||k==='diagonal'){
-  const pts=[[72,49],[288,49],[288,193],[72,193]];
+  const pts=corners;
   h+=poly(pts,'#edf5f4');
   if(k==='edge'){
    for(let j=0;j<n;j++)h+=line(...pts[j],...pts[(j+1)%4],'#d16b21',7);
    h+=label(180,31,'3cm')+label(319,127,'2cm')+label(180,222,'3cm')+label(41,127,'2cm')+dot(...pts[n%4]);
   }else{
-   if(n)h+=poly(pts.slice(0,3),blue)+poly([pts[0],pts[2],pts[3]],peach)+line(...pts[0],...pts[2],'#b14518',4);
-   for(const t of pts)h+=dot(...t);
+   if(done){
+    const i=s.diagonalStart;
+    const [a,b,c,d]=pts.map((_,j)=>pts[(i+j)%4]);
+    h+=poly([a,b,c],blue)+poly([a,c,d],peach)+line(...a,...c,'#b14518',4);
+    for(const t of pts)h+=dot(...t);
+   }else{
+    h+='<path id="brDiagonalTrace" stroke="#b14518" stroke-width="4" stroke-linecap="round" fill="none" pointer-events="none"/>';
+    for(const [i,[x,y]] of pts.entries()){
+     h+=`<g data-diagonal="${i}" transform="translate(${x} ${y})"><circle r="32" fill="transparent"/><circle r="13" fill="#ccebe5" stroke="#186759" stroke-width="1.5"/>${dot(0,0)}</g>`;
+    }
+   }
   }
  }else if(k==='ratio'){
   h+=label(72,39,'2cm')+label(180,124,'8cm');
@@ -5658,6 +5677,32 @@ function brIntroDraw(q,s,svg){
   if(!count&&!checked){selection=null;document.querySelectorAll('[data-choice]').forEach(el=>{el.classList.remove('selected');el.setAttribute('aria-pressed','false')})}
   bridgeLesson(q);bridgeDraw(q);resize();
   if(!count||count===p.steps)readBridgeLesson(q);
+ }
+ if(k==='diagonal'){
+  demo.hidden=true;demo.disabled=true;
+  again.onclick=()=>{if(!checked){delete s.diagonalStart;set(0)}};
+  if(done||checked){svg.style.touchAction='auto';return}
+  const msg=$('#brMsg'),trace=svg.querySelector('#brDiagonalTrace');
+  msg.innerHTML=brRuby('どの●からでも、ななめ{向|む}かいの●まで{線|せん}をひこう。');
+  const handles=[...svg.querySelectorAll('[data-diagonal]')];
+  handles.forEach((el,i)=>{
+   const [x,y]=corners[i],opposite=(i+2)%4,[tx,ty]=corners[opposite];
+   const target=handles[opposite].children[1];
+   let hit=false;
+   const connect=()=>{if(!checked&&el.isConnected){s.diagonalStart=i;set(1)}};
+   const mark=()=>{target.setAttribute('fill','#ffdc87');target.setAttribute('r','17')};
+   el.addEventListener('pointerdown',e=>{if(e.isPrimary&&e.button===0)mark()});
+   brGrab(svg,el,['左上','右上','右下','左下'][i]+'からななめ向かいまで線を引く',(dx,dy,v)=>{
+    hit=Math.hypot(v.x-tx,v.y-ty)<=32;
+    target.setAttribute('fill',hit?'#69d1b3':'#ffdc87');
+    trace.setAttribute('d','M'+x+' '+y+'L'+(hit?tx:v.x)+' '+(hit?ty:v.y));
+   },ok=>{
+    if(ok&&hit){connect();return}
+    trace.removeAttribute('d');target.setAttribute('fill','#ccebe5');target.setAttribute('r','13');
+    msg.innerHTML=brRuby('もういちど、●からななめ{向|む}かいの●までひこう。');
+   },connect);
+  });
+  return;
  }
  if(k==='cube'){
   demo.hidden=true;
@@ -6831,7 +6876,7 @@ function brDrawScene(q){
   msg=brRuby(s.box?'わくの{中|なか} ＝ {青|あお}いところ ＋ {白|しろ}いところ':'{青|あお}い{部分|ぶぶん}だけの{広|ひろ}さを{考|かんが}えよう。');
  }else if(lab==='rect'){
   const U=Math.min(36,222/p.b,190/p.a),ox=208-p.b*U/2,oy=30;
-  for(let j=0;j<s.rows;j++)for(let i=0;i<p.b;i++)h+=`<rect x="${ox+i*U+1.5}" y="${oy+(p.a-1-j)*U+1.5}" width="${U-3}" height="${U-3}" rx="3" fill="${j%2?'#cfe0f5':'#f8efe0'}" stroke="#9db8ad"/>`;
+  for(let j=0;j<s.rows;j++)for(let i=0;i<p.b;i++)h+=`<rect x="${ox+i*U+1.5}" y="${oy+(p.a-1-j)*U+1.5}" width="${U-3}" height="${U-3}" rx="3" fill="${BR_AREA_CELL}" stroke="#9db8ad"/>`;
   h+=`<rect x="${ox}" y="${oy}" width="${p.b*U}" height="${p.a*U}" fill="none" stroke="#2f5d50" stroke-width="3"/>`;
   h+=brText(208,oy+p.a*U+24,`よこ ${p.b}cm`)+`<text x="${ox-10}" y="${oy+p.a*U/2+5}" class="br-label" text-anchor="end">たて ${p.a}cm</text>`;
   msg=s.rows?`1だんに ${p.b}こ。いま ${s.rows}だん（${brRuby('{全部|ぜんぶ}')}で ${p.a}だん）。`:`1cm²のマスを、1だんずつならべてみよう。`;
@@ -6855,6 +6900,7 @@ function brDrawScene(q){
   const A=[ox,oy],B=[ox+p.b*sc,oy],C=[ox+(p.b+p.off)*sc,oy-p.h*sc],D=[ox+p.off*sc,oy-p.h*sc],F=[D[0],oy];
   h+=brPoly([F,B,C,D],'fill="#cfe0f5" stroke="#2f5d50" stroke-width="2.5"');
   const dx=t*p.b*sc;
+  h+=brPoly([A,F,D],'id="brShiftOrigin" fill="none" stroke="#a45424" stroke-width="2" stroke-dasharray="5 4" pointer-events="none"');
   if(t<1)h+=brPoly([B,[C[0],oy],C],'fill="#edf7f4" stroke="#337567" stroke-width="2" stroke-dasharray="5 4"');
   h+='<g id="brShift" data-distance="'+(p.b*sc)+'" data-start="'+dx+'">'+brPoly([[A[0]+dx,A[1]],[F[0]+dx,F[1]],[D[0]+dx,D[1]]],'fill="#f6c9b8" stroke="#e07a5f" stroke-width="2.5"')+'</g>';
   h+=`<line x1="${D[0]}" y1="${D[1]}" x2="${F[0]}" y2="${F[1]}" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 4"/>`;
@@ -7135,7 +7181,7 @@ def _bridge_lab_frontend(frontend):
     frontend=frontend.replace("function check(){if(checked)return;","function check(){if(checked)return;if(brGuided(current())&&!bridgeState(current()).ready)return;if(current().params?.assemble){if(cmPromptGateLocked()||bridgeState(current()).corners?.length!==3)return;selection=current().answer;}")
     frontend=frontend.replace("queue=selectQuestions(mode==='review'?targets:all);","queue=k==='preintermediate'&&mode==='challenge'&&!calculationChallenge?[]:selectQuestions(mode==='review'?targets:all);")
     frontend=frontend.replace('1回${SESSION_QUESTIONS}問。${guidance}', "${mode==='challenge'&&!calculationChallenge?'準中級は6問、ほかの級は'+SESSION_QUESTIONS+'問。':'1回'+SESSION_QUESTIONS+'問。'}${guidance}")
-    return _cm_choice_shuffle_frontend(frontend.replace(">ver.19</div></main>", ">ver.45</div></main>"))
+    return _cm_choice_shuffle_frontend(frontend.replace(">ver.19</div></main>", ">ver.49</div></main>"))
 
 
 def _cm_choice_shuffle_frontend(frontend):
