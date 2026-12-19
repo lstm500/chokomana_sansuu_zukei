@@ -1363,11 +1363,105 @@ STUDY11_CSS = r"""<style>
 #s11 svg{width:100%;max-height:215px;background:#f4f9fa;display:block;border-radius:16px;margin:10px 0}
 #s11 .st{padding:9px 12px;background:#fff3cd;border-radius:10px;font-weight:600;margin-top:8px;line-height:1.6}
 #s11 rt{font-size:.55em}
+#s11 ruby{ruby-position:over;white-space:nowrap}
+#s11 :is(h2,h3,p,button,.st,.sh){line-height:1.95}
+#s11 .sg button{padding:9px 6px;overflow-wrap:anywhere}
+#s11 .sh button{min-width:3.5em}
+#s11 svg text{font-variant-numeric:tabular-nums}
+@media(max-width:420px){#s11 .sg button{font-size:16px}#s11 h3{font-size:17px}}
 </style>
 """
 STUDY11_JS = r"""
 const study11=(()=>{
- const names=['{数|かず}と {順番|じゅんばん}','たし{算|ざん}・ひき{算|ざん}','{長|なが}さ・{広|ひろ}さ・{水|みず}の かさ','{時計|とけい}','{形|かたち}と {位置|いち}','グラフ','まとめ れんしゅう'];
+ // Only annotate rendered text. Keep problem data, scoring and speech independent.
+ const readings=new Map();
+ for(const pair of `
+あお青 あか赤 きいろ黄色 くろ黒 みどり緑 いろ色 いぬ犬 ねこ猫 どうぶつ動物
+あが上 あげ上 あつ暑 あと後 あま余 あ合 いじょう以上 いち一 いちばん一番 いっちょくせん一直線 いま今 いれもの入れ物 い入 うえ上 うし後 うつ移 えら選 えん円 えんしゅう円周 えんしゅうりつ円周率 えんちゅう円柱
+おお多 おおき大き おく奥 おつりお釣り おな同 おも重 おりめ折り目 お折 おれせん折れ線 おわ終
+かい回 か買 かく角 かくけい角形 かくだい拡大 かくちゅう角柱 かくど角度 かけざん掛け算 かけ掛 かさ重 かしょ箇所 かず数 かぞ数 かたち形 かたほう片方 かど角 かわ変 かわりかた変わり方 かんがえかた考え方 かんが考 かんけい関係 かんたん簡単 がいすう概数 きおん気温 き決 きゅう球 きょうつう共通 きりすて切り捨て き切 きろく記録 くく九九 くみ組 くらい位 くら比 くりあ繰り上 くるま車 けいさん計算 け消 けっか結果 こすう個数 こた答 ごうけい合計 ごうどう合同
+さいしょうこうばいすう最小公倍数 さいだいこうやくすう最大公約数 さいひんち最頻値 さが探 さき先 さら皿 さんかく三角 さんかくけい三角形 さんかくちゅう三角柱 しかく四角 しかくけい四角形 しき式 ししゃごにゅう四捨五入 した下 しゅくず縮図 しょうがく小学 しょうすう小数 しょうすうてん小数点 しら調 しりょう資料 しるし印 じ時 じかん時間 じっさい実際 じゅう十 じゅん順 じゅんじょ順序 すいちょく垂直 すうじ数字 すきま隙間 すく少 すす進 すべ全 す済 ず図 せいかい正解 せいさんかくけい正三角形 せいほうけい正方形 せいり整理 せま狭 せんたいしょう線対称 せん線 ぜんたい全体 ぜんぶ全部 そろそろ
+たいおう対応 たいかくせん対角線 たいせき体積 たか高 たしざん足し算 た足 たて縦 たば束 たべ食べ たま玉 たんい単位 だいきん代金 だいけい台形 だ出 だん段 だんすう段数
+ちい小 ちが違 ちず地図 ちゅうおうち中央値 ちゅうしん中心 ちゅう柱 ちょうてん頂点 ちょうど丁度 ちょうほうけい長方形 ちょくせん直線 ちょっかく直角 ちょっかくさんかくけい直角三角形 ちょっけい直径 つかいかた使い方 つか使 つぎ次 つく作 つみき積み木 つ積 ていへん底辺 ていめんせき底面積 ていめん底面 てまえ手前 てんたいしょう点対称 てん点 で出 でんしゃ電車 とうぶん等分 とお通 とおり通り とき時 ときなお解き直 とけい時計 ところ所 となり隣
+ないかく内角 なお直 なか中 なが長 なな斜 なまえ名前 なら並 なん何 にじゅう二重 にとうへんさんかくけい二等辺三角形 にん人 にんずう人数 ねだん値段 ねびき値引き ねん年 のこ残
+はか測 はこ箱 はし端 はじ始 はず外 はば幅 はや速 はら払 はり針 はんかいてん半回転 はんけい半径 はんたいがわ反対側 はんぴれい反比例 はんぶん半分 ばあい場合 ばい倍 ばいすう倍数 ばしょ場所 ばんめ番目
+ひ比 ひきざん引き算 ひしがたひし形 ひだり左 ひゃく百 ひょう表 ひれい比例 ひろ広 ふ増 ふくろ袋 ふたりぐみ二人組 ふと太 ふん分 ぷん分 ぶん分 ぶんし分子 ぶんしょうだい文章題 ぶんすう分数 ぶんぼ分母 へいきん平均 へいこう平行 へいこうしへんけい平行四辺形 へ減 へん辺 へんか変化 ほう方 ぼう棒 ほん本 ぽん本 ぼん本
+まい枚 まいふん毎分 まえ前 まじ交 まな学 まる丸 まわ回 まんなか真ん中 みぎ右 みじか短 みず水 み見 む向 むかいあ向かい合 めもり目盛り めん面 めんせき面積 もくじ目次 もど戻 もん問 もんだい問題 やくすう約数 やくぶん約分 やじるし矢印 よこ横 よこぼう横棒 よ寄 よみかた読み方 よ読 りったい立体 りょう量 りょうほう両方 れつ列 れんしゅう練習 わく枠 わ分 わりあい割合 わりざん割り算
+`.trim().split(/\s+/)){
+  const m=pair.match(/^([ぁ-ん]+)([一-龥].*)$/);if(m)readings.set(m[1],m[2]);
+ }
+ const spell={
+ 'いれもの':'{入|い}れ{物|もの}','おつり':'お{釣|つ}り','おれせん':'{折|お}れ{線|せん}','かけざん':'{掛|か}け{算|ざん}','かわりかた':'{変|か}わり{方|かた}','かんがえかた':'{考|かんが}え{方|かた}','きりすて':'{切|き}り{捨|す}て','くりあ':'{繰|く}り{上|あ}','たしざん':'{足|た}し{算|ざん}','つかいかた':'{使|つか}い{方|かた}','つみき':'{積|つ}み{木|き}','ときなお':'{解|と}き{直|なお}','ねびき':'{値引|ねび}き','ひきざん':'{引|ひ}き{算|ざん}','ひしがた':'ひし{形|がた}','まんなか':'{真|ま}ん{中|なか}','むかいあ':'{向|む}かい{合|あ}','よみかた':'{読|よ}み{方|かた}','わりあい':'{割合|わりあい}','わりざん':'{割|わ}り{算|ざん}',
+ 'たしひき':'{足|た}し{引|ひ}き','かけわり':'{掛|か}け{割|わ}り','ひこう':'{引|ひ}こう','ひく':'{引|ひ}く','ひとつ':'{一|ひと}つ','ふたつ':'{二|ふた}つ','ひとめもり':'{一|ひと}{目盛|めも}り','ひとまわり':'{一|ひと}{回|まわ}り','ひっくりかえして':'ひっくり{返|かえ}して','わりきれる':'{割|わ}り{切|き}れる','わる':'{割|わ}る','わろう':'{割|わ}ろう','わってみよう':'{割|わ}ってみよう','わられる':'{割|わ}られる','はじめて':'{初|はじ}めて','きゅうを':'{級|きゅう}を','もんめ':'{問目|もんめ}','もとの':'{元|もと}の','もとめる':'{求|もと}める','ならした':'{平|なら}した','たし':'{足|た}し','ひき':'{引|ひ}き','きめる':'{決|き}める','きる':'{切|き}る','あう':'{合|あ}う','いちのくらい':'{一|いち}の{位|くらい}','じゅうのくらい':'{十|じゅう}の{位|くらい}','のくらい':'の{位|くらい}','わは':'{和|わ}は','ななめ':'{斜|なな}め','いちど':'{一度|いちど}','きゅうの':'{球|きゅう}の','いくつぶん':'いくつ{分|ぶん}','なんばんめ':'{何番目|なんばんめ}','なんびき':'{何匹|なんびき}','なんぼん':'{何本|なんぼん}','なんこ':'{何個|なんこ}','なんじ':'{何時|なんじ}','なんぷん':'{何分|なんぷん}','なんど':'{何度|なんど}','なんまい':'{何枚|なんまい}','なんにん':'{何人|なんにん}','なんばい':'{何倍|なんばい}','なんえん':'{何円|なんえん}','なんとおり':'{何通|なんとお}り','ど':'{度|ど}','ふんご':'{分後|ふんご}','ぷんご':'{分後|ぷんご}','ぷんぶん':'{分|ぷん}{分|ぶん}','なんぷんご':'{何分後|なんぷんご}','あめが':'あめが','あげると':'あげると','かさ':'かさ','かさは':'かさは','かしょ':'か{所|しょ}','まっすぐな':'まっすぐな','かっこ':'{括弧|かっこ}','あまり':'{余|あま}り','ふくろ':'{袋|ふくろ}','まわり':'{周|まわ}り','いれます':'{入|い}れます','いと':'{位|い}と','いは':'{位|い}は','いを':'{位|い}を','なら':'なら','ならぶ':'{並|なら}ぶ','きゅう':'{球|きゅう}','あと':'{後|あと}','むいた':'{向|む}いた','すきま':'{隙間|すきま}','とき':'{時|とき}','もう':'もう'
+ };
+ for(const [k,v] of readings){
+  const tail=v.match(/[ぁ-ん]+$/)?.[0]||'';
+  if(!spell[k])spell[k]='{'+v.slice(0,v.length-tail.length)+'|'+k.slice(0,k.length-tail.length)+'}'+tail;
+ }
+ Object.assign(spell,{
+ 'あが':'{上|あ}が','あげると':'あげると','あわ':'{合|あ}わ','おわ':'{終|お}わ','かいます':'{買|か}います','かけ':'{掛|か}け','かわ':'{変|か}わ','かさなる':'{重|かさ}なる','じゅんばん':'{順番|じゅんばん}','じまでに':'{時|じ}までに','けた':'{桁|けた}','ずを':'{図|ず}を','つ':'つ','つから':'つから','で':'で','ならべ':'{並|なら}べ','ならした':'ならした','よせ':'{寄|よ}せ','わけかた':'{分|わ}け{方|かた}','ぷんごと':'{分|ぷん}ごと','ひき':'{匹|ひき}','ぴき':'{匹|ぴき}','びき':'{匹|びき}','かさ':'かさ','かさは':'かさは','あめが':'あめが','わり':'{割|わり}','どで':'{度|ど}で','どだよ':'{度|ど}だよ','もと':'{元|もと}','ときなおして':'{解|と}き{直|なお}して','きゅうを':'{級|きゅう}を','てんたいしょう':'{点対称|てんたいしょう}','こ':'{個|こ}','こを':'{個|こ}を','こずつ':'{個|こ}ずつ','はじめ':'{初|はじ}め','ならぶ':'{並|なら}ぶ','いま':'{今|いま}','つぎ':'{次|つぎ}','つなぐ':'つなぐ','たどって':'たどって','ひっくりかえして':'ひっくり{返|かえ}して'
+ });
+ const stems=Object.keys(spell).filter(k=>k.length>1).sort((a,b)=>b.length-a.length);
+ function annotate(value){
+  return String(value).replace(/(^|[^0-9])([12])にん(?!ずう)/g,(_,x,n)=>x+(n==='1'?'ひとり':'ふたり')).replace(/[ぁ-ん]+/g,(w,idx,src)=>{
+   const prev=src.slice(0,idx);
+   if(/\d$/.test(prev)){
+    const n=Number(prev.match(/\d+$/)[0]),u=n%10;
+    let m=w.match(/^(こ(?!すう)|ひき|びき|ぴき|ほん|ぽん|ぼん|ふん|ぷん|つ|にん|じ|ど|い|かい|まい|めもり|わり|もん)(.*)$/);
+    if(m&&!/^(いち|じかん|こた|じゅう|どう|いじょう)/.test(w)){
+     let [,k,t]=m;
+     if(k==='じ'&&!w.startsWith('じかん'))return '{時|じ}'+t;
+     if(k==='こ')return '{個|こ}'+t;
+     if(k==='つ')return k+(t.startsWith('ぶん')?'{分|ぶん}'+t.slice(2):t);
+     if(k==='い')return '{位|い}'+t;
+     if(k==='にん')return '{人|にん}'+t;
+     if(/^[ひびぴ]き$/.test(k))return '{匹|'+(u===3?'びき':[0,1,6,8].includes(u)&&n?'ぴき':'ひき')+'}'+t;
+     if(/^[ほぼぽ]ん$/.test(k))return '{本|'+(u===3?'ぼん':[0,1,6,8].includes(u)&&n?'ぽん':'ほん')+'}'+t;
+     if(k==='ぷん'||k==='ふん')return '{分|'+([0,1,3,4,6,8].includes(u)?'ぷん':'ふん')+'}'+(t==='ご'||t==='ごは'?'{後|ご}'+t.slice(1):t.startsWith('ぶん')?'{分|ぶん}'+t.slice(2):t);
+    }
+   }
+   if(w==='びき'&&prev.endsWith('％'))return '{引|び}き';
+   
+   
+   if(w.startsWith('ひとり'))return '{一人|ひとり}'+w.slice(3);
+   if(w.startsWith('ふたり')&&!w.startsWith('ふたりぐみ'))return '{二人|ふたり}'+w.slice(3);
+   if(w==='つんだよ')return '{積|つ}んだよ';if(w==='でてくる')return '{出|で}てくる';if(w==='けんてい')return '{検定|けんてい}';if(w==='つから')return w;
+   if(spell[w])return spell[w];
+   let root=stems.find(k=>w.startsWith(k));
+   if(root)return spell[root]+w.slice(root.length);
+   const m=w.match(/^(あわ|おおき|おり|おる|おわ|きめ|くりあ|ならべ|わけ|まわ|つん|つく|みよ|みる|みな|よむ|よも|ふえ|へる|たそ|たし|たべ|けす|ひに|ひの|はこ|しら|よせ|すべ|すま|でて|だそ|じか|とお|なか|あが|あつ|いれ|むい|おな|きる|ふと|あま|つか|はじ|わっ|そろえ)/);
+   if(m&&spell[w[0]])return spell[w[0]]+w.slice(1);
+   return w;
+  });
+ }
+ function rubyView(root){
+  const nodes=root.querySelectorAll('svg text');
+  for(const el of nodes){
+   const z=annotate(el.textContent);
+   if(!z.includes('{'))continue;
+   const parts=z.split(/(\{[^}]+\})/).filter(Boolean).map(v=>{
+    let m=v.match(/^\{([^|]+)\|([^}]+)\}$/);return m?[m[1],m[2]]:[v,'']
+   });
+   const x=+el.getAttribute('x'),y=+el.getAttribute('y'),sz=+el.getAttribute('font-size');
+   let size=Math.min(sz, y>144?12:sz),units=v=>Array.from(v,t=>t.charCodeAt(0)<128?.62:1).reduce((n,v)=>n+v,0);
+   const widths=parts.map(([t,k])=>Math.max(units(t),units(k)*.55)),sum=widths.reduce((v,n)=>v+n,0);
+   size=Math.min(size,(Math.min(x,320-x)*2-3)/sum);
+   const bottom=Math.max(size*1.52+1,Math.min(157-size*.12,y+size*.21));
+   let left=x-sum*size/2;
+   el.replaceChildren();
+   parts.forEach(([v,k],j)=>{
+    const w=widths[j]*size;
+    for(const reading of [false,true]){
+     if(reading&&!k)continue;
+     const span=document.createElementNS('http://www.w3.org/2000/svg','tspan');
+     span.setAttribute('x',left+w/2);span.setAttribute('y',bottom-(reading?size:0));
+     span.setAttribute('font-size',size*(reading?.53:1));span.textContent=reading?k:v;el.append(span)
+    }
+    left+=w;
+   })
+  }
+ }
+ const names=['{数|かず}と {順番|じゅんばん}','{足|た}し{算|ざん}・{引|ひ}き{算|ざん}','{長|なが}さ・{広|ひろ}さ・{水|みず}の かさ','{時計|とけい}','{形|かたち}と {位置|いち}','グラフ','まとめ{練習|れんしゅう}'];
  const groups=[[0,1,2],[3,4],[5,6,7],[8,9],[10,11,12],[13,14]];
  const r=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1)),seq=(n,f)=>Array.from({length:n},(_,i)=>f(i));
  function mix(a){for(let i=a.length-1;i>0;i--){let j=r(0,i);[a[i],a[j]]=[a[j],a[i]]}return a}
@@ -1459,11 +1553,11 @@ const study11=(()=>{
  const plain=t=>String(t).replace(/\{[^|]+\|([^}]+)\}/g,'$1');
  let grade=0;
  const courses={
- 7:[['しょうすうの けいさん','decMul decDiv decMix'],['やくすう・ばいすう','factor multiple'],['ぶんすうの たしひき','reduce fadd fsub'],['めんせき','triangle para trap diamond'],['かく・ごうどう','angles polygon match'],['たいせき','volume block faces'],['えんしゅう','rim diam'],['へいきん・はやさ','mean unit speed'],['わりあい・グラフ','percent band pie sale'],['ひれいと へんか','proportion change']],
- 6:[['ぶんすうの かけわり','fmul fdiv fmix'],['えんの めんせき','circleArea rim'],['ちゅうの たいせき','prism cylinder'],['かくだい・しゅくず','scale map'],['せんたいしょう・てんたいしょう','mirror turn'],['たんい・かさ','convert capacity'],['ひの つかいかた','ratio split'],['ひれい・はんぴれい・しき','proportion inverse letter'],['しりょうの せいり','mean median mode'],['ばあいの かず','pairs ways']],
- 10:[['たしざん・ひきざん','add sub'],['かけざん・くく','times groups'],['はんぶん・ぶんすう','part share'],['さんかく・しかく・はこ','shape corners cube'],['ながさ・かさ','ruler liter meter'],['とけい・じかん','clock time'],['ひょう・グラフ','table bars total']],
- 9:[['おおきな かず・けいさん','place add sub'],['かけざん・わりざん','multi div rem'],['しょうすう・ぶんすう','tenths part frac'],['ながさ・おもさ・じかん','km kg time'],['えん・きゅう・さんかく','circle ball tri'],['しきと ぶんしょうだい','missing bags money'],['ぼうグラフ・ひょう','bars diff total']],
- 8:[['けいさんの じゅんじょ','order bracket divide'],['しょうすう・ぶんすう','hundredths frac minusfrac'],['がいすう・そろばん','round abacus'],['めんせき','area side square'],['かくど・ちょくせん','angle straight lines'],['しかくけい・りったい','quad solid cube'],['かわりかた・しき','rule cost sequence'],['おれせんグラフ','trend rise peak']]
+ 7:[['{小数|しょうすう}の {計算|けいさん}','decMul decDiv decMix'],['{約数|やくすう}・{倍数|ばいすう}','factor multiple'],['{分数|ぶんすう}の {足|た}し{引|ひ}き','reduce fadd fsub'],['{面積|めんせき}','triangle para trap diamond'],['{角|かく}・{合同|ごうどう}','angles polygon match'],['{体積|たいせき}','volume block faces'],['{円周|えんしゅう}','rim diam'],['{平均|へいきん}・{速|はや}さ','mean unit speed'],['{割合|わりあい}・グラフ','percent band pie sale'],['{比例|ひれい}と {変化|へんか}','proportion change']],
+ 6:[['{分数|ぶんすう}の {掛|か}け{割|わ}り','fmul fdiv fmix'],['{円|えん}の {面積|めんせき}','circleArea rim'],['{柱|ちゅう}の {体積|たいせき}','prism cylinder'],['{拡大|かくだい}・{縮図|しゅくず}','scale map'],['{線対称|せんたいしょう}・{点対称|てんたいしょう}','mirror turn'],['{単位|たんい}・かさ','convert capacity'],['{比|ひ}の {使|つか}い{方|かた}','ratio split'],['{比例|ひれい}・{反比例|はんぴれい}・{式|しき}','proportion inverse letter'],['{資料|しりょう}の {整理|せいり}','mean median mode'],['{場合|ばあい}の {数|かず}','pairs ways']],
+ 10:[['{足|た}し{算|ざん}・{引|ひ}き{算|ざん}','add sub'],['{掛|か}け{算|ざん}・{九九|くく}','times groups'],['{半分|はんぶん}・{分数|ぶんすう}','part share'],['{三角|さんかく}・{四角|しかく}・{箱|はこ}','shape corners cube'],['{長|なが}さ・かさ','ruler liter meter'],['{時計|とけい}・{時間|じかん}','clock time'],['{表|ひょう}・グラフ','table bars total']],
+ 9:[['{大|おお}きな {数|かず}・{計算|けいさん}','place add sub'],['{掛|か}け{算|ざん}・{割|わ}り{算|ざん}','multi div rem'],['{小数|しょうすう}・{分数|ぶんすう}','tenths part frac'],['{長|なが}さ・{重|おも}さ・{時間|じかん}','km kg time'],['{円|えん}・{球|きゅう}・{三角|さんかく}','circle ball tri'],['{式|しき}と {文章題|ぶんしょうだい}','missing bags money'],['{棒|ぼう}グラフ・{表|ひょう}','bars diff total']],
+ 8:[['{計算|けいさん}の {順序|じゅんじょ}','order bracket divide'],['{小数|しょうすう}・{分数|ぶんすう}','hundredths frac minusfrac'],['{概数|がいすう}・そろばん','round abacus'],['{面積|めんせき}','area side square'],['{角度|かくど}・{直線|ちょくせん}','angle straight lines'],['{四角形|しかくけい}・{立体|りったい}','quad solid cube'],['{変|か}わり{方|かた}・{式|しき}','rule cost sequence'],['{折|お}れ{線|せん}グラフ','trend rise peak']]
  };
  const chooseGrade=g=>{grade=g;run=null;page()};
  function upper(type,i){
@@ -1717,25 +1811,32 @@ const study11=(()=>{
   page();
  }
  function page(){stopVoice();render();scrollQuestionTop()}
+ // Produce the reading alongside the text before mounting each practice screen.
+ const practiceText={
+ 'たての ふとい せんで おると、あかい てんに かさなるのは？':'{縦|たて}の{太|ふと}い{線|せん}で{折|お}ると、{赤|あか}い{点|てん}に{重|かさ}なるのは？',
+ 'まんなかの くろい てんを ちゅうしんに、あかい てんを はんかいてんすると？':'{真|ま}ん{中|なか}の{黒|くろ}い{点|てん}を{中心|ちゅうしん}に、{赤|あか}い{点|てん}を{半回転|はんかいてん}すると？',
+ 'たいおうする てんを みる':'{対応|たいおう}する{点|てん}を{見|み}る'
+ };
+ const practiceRuby=value=>brRuby(practiceText[value]||annotate(String(value)));
  function show(app){
-  const put=s=>{app.innerHTML='<section id="s11">'+s+'</section>';resize()};
+  const put=s=>{app.innerHTML='<section id="s11">'+s+'</section>';rubyView(app.querySelector('#s11'));resize()};
   const on=(id,f)=>{document.getElementById('s11'+id).onclick=f};
   const button=(id,t,cl='')=>`<button type="button" id="s11${id}" class="${cl}">${t}</button>`;
-  const back=button('Back','← もくじ');
+  const back=button('Back',brRuby('← {目次|もくじ}'));
   if(!grade){
-   put('<h2>'+brRuby('{検定|けんてい}を{学|まな}ぶ')+'</h2><p>れんしゅうする きゅうを えらぼう。</p><div class="sg">'+[11,10,9,8,7,6].map(g=>button('g'+g,brRuby(g+'{級|きゅう}')+'<br><small>しょうがく '+(12-g)+'ねん</small>')).join('')+'</div>');
+   put('<h2>'+brRuby('{検定|けんてい}を{学|まな}ぶ')+'</h2><p>'+brRuby('{練習|れんしゅう}する{級|きゅう}を{選|えら}ぼう。')+'</p><div class="sg">'+[11,10,9,8,7,6].map(g=>button('g'+g,brRuby(g+'{級|きゅう}')+'<br><small>'+brRuby('{小学|しょうがく}'+(12-g)+'{年|ねん}')+'</small>')).join('')+'</div>');
    for(let g of [11,10,9,8,7,6])on('g'+g,()=>chooseGrade(g));return
   }
   if(!run){
-   const list=grade===11?names:[...courses[grade].map(x=>x[0]),'まとめ れんしゅう'];
-   put('<div class="sh">'+button('Grades','← きゅうを えらぶ')+'<b>'+brRuby('{算数検定|さんすうけんてい} '+grade+'{級|きゅう}')+'</b></div><p>10もんずつ れんしゅうしよう。<br>はじめの 4もんは、ずを みながら かんがえよう。</p><div class="sg">'+list.map((n,i)=>button('c'+i,brRuby(n),i===list.length-1?'wide go':'')).join('')+'</div>');
+   const list=grade===11?names:[...courses[grade].map(x=>x[0]),'まとめ{練習|れんしゅう}'];
+   put('<div class="sh">'+button('Grades',brRuby('← {級|きゅう}を{選|えら}ぶ'))+'<b>'+brRuby('{算数検定|さんすうけんてい} '+grade+'{級|きゅう}')+'</b></div><p>'+brRuby('10{問|もん}ずつ{練習|れんしゅう}しよう。')+'<br>'+brRuby('{初|はじ}めの4{問|もん}は、{図|ず}を{見|み}ながら{考|かんが}えよう。')+'</p><div class="sg">'+list.map((n,i)=>button('c'+i,brRuby(n),i===list.length-1?'wide go':'')).join('')+'</div>');
    on('Grades',()=>chooseGrade(0));list.forEach((_,i)=>on('c'+i,()=>begin(i)));return
   }
   let s=run,i=s.i,q=s.qs[i],guided=i<4;
   const menu=()=>{run=null;page()};
   if(!q){
    const n=s.marks.filter(Boolean).length;
-   put('<h2>10もん おわったよ！</h2><p>1かいで せいかい　<strong>'+n+' / 10</strong></p><p>'+s.marks.map(v=>v?'◎':'○').join(' ')+'</p><p>◎ 1かいで せいかい　○ ときなおして せいかい</p>'+s.qs.map((v,j)=>s.marks[j]?'':'<p>'+(j+1)+'もんめ　'+v.ask+'<br><b>'+v.ans+'</b>　'+v.why+'</p>').join('')+button('Again','もう 10もん','go wide')+back);
+   put('<h2>'+brRuby('10{問|もん} {終|お}わったよ！')+'</h2><p>'+brRuby('1{回|かい}で{正解|せいかい}')+'　<strong>'+n+' / 10</strong></p><p>'+s.marks.map(v=>v?'◎':'○').join(' ')+'</p><p>'+brRuby('◎ 1{回|かい}で{正解|せいかい}　○ {解|と}き{直|なお}して{正解|せいかい}')+'</p>'+s.qs.map((v,j)=>s.marks[j]?'':'<p>'+(j+1)+brRuby('{問目|もんめ}　')+practiceRuby(v.ask)+'<br><b>'+practiceRuby(v.ans)+'</b>　'+practiceRuby(v.why)+'</p>').join('')+button('Again',brRuby('もう10{問|もん}'),'go wide')+back);
    on('Again',()=>begin(s.c));on('Back',menu);return
   }
   let train=q.k===1,count=s.count||0,tracking=train&&s.shown&&count<q.ans&&!s.done;
@@ -1744,7 +1845,7 @@ const study11=(()=>{
   if(q.guide)guide=q.guide;
   if(train)guide=tracking?(s.note|| (count?'つぎの でんしゃを タッチしよう。':'やじるしの したの でんしゃを タッチしよう。')):'きいろの でんしゃは なんばんめかな？';
   let tip=s.done?'せいかい！　'+q.why:s.wrong?'もう いちど。'+guide:s.shown?guide:'';
-  put('<div class="sh">'+back+'<b>'+(guided?'まなぶ':'やってみよう')+'　'+(i+1)+' / 10</b></div><progress value="'+(i+(s.done?1:0))+'" max="10"></progress><h3>'+q.ask+'</h3><svg viewBox="0 0 320 160" aria-label="もんだいの ず">'+q.draw(s.shown||s.done,s.done?q.ans:count)+'</svg><div class="sh">'+(s.done?'':button('Help',s.shown?'もとの ず':(guided?'▶ ':'ヒント ・ ')+q.act,wait?'go':''))+button('Read','よむ')+'</div>'+(tip?'<div class="st" role="status">'+tip+'</div>':'')+(s.done?button('Next',i===9?'けっかを みる':'つぎへ →','wide go'):wait?'':'<div class="sg">'+q.opts.map((v,j)=>button('a'+j,v)).join('')+'</div>'));
+  put('<div class="sh">'+back+'<b>'+(guided?brRuby('{学|まな}ぶ'):'やってみよう')+'　'+(i+1)+' / 10</b></div><progress value="'+(i+(s.done?1:0))+'" max="10"></progress><h3>'+practiceRuby(q.ask)+'</h3><svg viewBox="0 0 320 160" aria-label="もんだいの ず">'+q.draw(s.shown||s.done,s.done?q.ans:count)+'</svg><div class="sh">'+(s.done?'':button('Help',s.shown?brRuby('{元|もと}の{図|ず}'):(guided?'▶ ':'ヒント ・ ')+practiceRuby(q.act),wait?'go':''))+button('Read',brRuby('{読|よ}む'))+'</div>'+(tip?'<div class="st" role="status">'+practiceRuby(tip)+'</div>':'')+(s.done?button('Next',brRuby(i===9?'{結果|けっか}を{見|み}る':'{次|つぎ}へ →'),'wide go'):wait?'':'<div class="sg">'+q.opts.map((v,j)=>button('a'+j,practiceRuby(v))).join('')+'</div>'));
   on('Back',menu);on('Read',()=>speak(plain(q.ask+'。'+tip)));
   if(s.done){on('Next',()=>{s.count=0;s.note='';s.i++;s.wrong=s.done=s.shown=false;page()});return}
   if(tracking){
@@ -2568,7 +2669,7 @@ def _priority_select_frontend(frontend):
 
 def get_component(packed_html):
     # 埋め込みHTMLが同じでも、後から組み込む描画処理や教材は更新される。
-    return _geometry_component(packed_html, _CM_CATALOG_STAMP, CM_CONTENT_VERSION)
+    return _geometry_component(packed_html, (_CM_CATALOG_STAMP, hashlib.sha256((STUDY11_JS+STUDY11_CSS).encode()).hexdigest()), CM_CONTENT_VERSION)
 
 
 @st.cache_resource(max_entries=4)
