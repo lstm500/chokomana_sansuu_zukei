@@ -915,12 +915,17 @@ function middleDrawing(q,svg){
   const k=Math.min(115/a,94/h,66/b),P=(i,j,z)=>[82+k*(i+.65*j),167-k*(z+.42*j)];
   const shape=prism?[[0,0,0],[a,0,0],[0,0,h]]:[[0,0,0],[a,0,0],[a,b,0],[0,b,0]];
   const base=shape.map(v=>P(...v)),top=shape.map(([i,j,z])=>P(i,prism?b*t:j,prism?z:h*t));
-  s=polygon(base);
-  for(let i=0;i<base.length;i++){const n=(i+1)%base.length;s+=polygon([base[i],base[n],top[n],top[i]],green);}
-  s+=polygon(top,blue);
+  if(prism){
+   s=polygon([base[1],base[2],top[2],top[1]],blue)+polygon(base,green);
+   if(t>0)s+='<path d="M'+base[0]+' L'+top[0]+' L'+top[1]+' M'+top[0]+' L'+top[2]+'" fill="none" stroke="#497778" stroke-dasharray="4 4"/>';
+  }else{
+   s=polygon([base[0],base[1],top[1],top[0]],blue)+polygon([base[1],base[2],top[2],top[1]],'#6eacc3')+polygon(top,green);
+   s+='<path d="M'+base[0]+' L'+base[3]+' L'+base[2]+' M'+base[3]+' L'+top[3]+'" fill="none" stroke="#497778" stroke-dasharray="4 4"/>';
+  }
   if(!prism){for(let i=1;i<a;i++)s+=line(...P(i,0,h*t),...P(i,b,h*t),'#799e96',1);
    for(let j=1;j<b;j++)s+=line(...P(0,j,h*t),...P(a,j,h*t),'#799e96',1);
-   for(let z=1;z<h*t;z++)s+=line(...P(0,0,z),...P(a,0,z),'#799e96',1);}
+   for(let j=1;j<b;j++)s+=line(...P(a,j,0),...P(a,j,h*t),'#417487',1);
+   for(let z=1;z<h*t;z++)s+=line(...P(0,0,z),...P(a,0,z),'#799e96',1)+line(...P(a,0,z),...P(a,b,z),'#417487',1);}
   s+=dim(...P(0,0,0),...P(a,0,0),0,14,a+'cm',0,15)+dim(...P(0,0,0),...P(0,0,h),-15,0,h+'cm',-15,4)
    +dim(...P(a,0,0),...P(a,b,0),15,8,b+'cm',17,6);break;}
  case 'layers':{
@@ -1362,6 +1367,12 @@ STUDY11_CSS = r"""<style>
 #s11 progress{width:100%;height:9px;accent-color:#13786d}
 #s11 svg{width:100%;max-height:215px;background:#f4f9fa;display:block;border-radius:16px;margin:10px 0}
 #s11 .st{padding:9px 12px;background:#fff3cd;border-radius:10px;font-weight:600;margin-top:8px;line-height:1.6}
+#s11 .sFrac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:.12em .18em;line-height:1.12;font-weight:700;white-space:nowrap;min-width:1.15em}
+#s11 .sFrac>span{display:block;padding:.06em .14em;color:inherit;font-size:inherit;line-height:1.1;margin:0}
+#s11 .sFrac>span:first-child{border-bottom:2px solid currentColor}
+#s11 .sg button:has(.sFrac){font-size:21px;padding:5px}
+#s11 .st:has(.sFrac){font-size:16px;line-height:1.85}
+@media(max-width:480px){#s11:has(h3 .sFrac) svg{max-height:129px}#s11:has(h3 .sFrac) h3{margin:3px 0}#s11:has(h3 .sFrac) .sg{gap:6px}}
 #s11 rt{font-size:.55em}
 #s11 ruby{ruby-position:over;white-space:nowrap}
 #s11 :is(h2,h3,p,button,.st,.sh){line-height:1.95}
@@ -1560,6 +1571,185 @@ const study11=(()=>{
  8:[['{計算|けいさん}の {順序|じゅんじょ}','order bracket divide'],['{小数|しょうすう}・{分数|ぶんすう}','hundredths frac minusfrac'],['{概数|がいすう}・そろばん','round abacus'],['{面積|めんせき}','area side square'],['{角度|かくど}・{直線|ちょくせん}','angle straight lines'],['{四角形|しかくけい}・{立体|りったい}','quad solid cube'],['{変|か}わり{方|かた}・{式|しき}','rule cost sequence'],['{折|お}れ{線|せん}グラフ','trend rise peak']]
  };
  const chooseGrade=g=>{grade=g;run=null;page()};
+ // Oblique view. The top triangle's perpendicular and the prism height are distinct.
+ // Parallel projection: the front, right and top faces share their vertices.
+ function solidSketch(mode,hint,n=4,w=1,d=1,z=1){
+  const blocks=mode==='blocks',regular=mode.startsWith('prism'),kind=mode.split(':')[1];
+  const ink='#193d52',muted='#44677b',colors=['#096d69','#a23d1e','#514995'];
+  const face=(points,color)=>'<polygon points="'+points.join(' ')+'" fill="'+color+'" stroke="none"/>';
+  const edge=(p,q,hidden=false,color=ink,width=1.65)=>'<line data-edge="'+(hidden?'hidden':'seen')+'" x1="'+p[0]+'" y1="'+p[1]+'" x2="'+q[0]+'" y2="'+q[1]+'" stroke="'+color+'" stroke-width="'+width+'" stroke-linecap="round" '+(hidden?'stroke-dasharray="4 4"':'')+'/>';
+  const grad=(id,l,r)=>'<linearGradient id="'+id+'" x2="0" y2="1"><stop stop-color="'+l+'"/><stop offset="1" stop-color="'+r+'"/></linearGradient>';
+  let s='<defs>'+grad('stFront','#b9e5f8','#83c6e6')+grad('stSide','#6bb0d6','#4186af')+grad('stTop','#effbf9','#c0e6e9')+'</defs>';
+  let P,H;
+  const scale=Math.min(222/(w+.55*d),(blocks?122:137)/(z+.36*d)),W=w*scale,D=d*scale*.55,V=d*scale*.36,L=160-(W+D)/2,T=(blocks?68:79)-(z*scale+V)/2;
+  if(regular){
+   H=70;
+   P=seq(n,j=>{let u=j*2*Math.PI/n-.36;return [160+92*Math.sin(u),44-32*Math.cos(u)]});
+  }else{
+   H=z*scale;
+   P=[[L+D,T],[L+D+W,T],[L+W,T+V],[L,T+V]];
+  }
+  const Q=P.map(([x,y])=>[x,y+H]),next=i=>(i+1)%n;
+  const seen=P.map(([x],i)=>x>P[next(i)][0]);
+  const front=i=>seen[i]||seen[(i+n-1)%n];
+  const pal=hint&&kind==='face'?['#ffd576','#8ddad0','#93bef1']:['url(#stTop)','url(#stFront)','url(#stSide)'];
+  s+='<g transform="translate(1 5)" opacity=".08">'+face(Q,ink)+'</g>';
+  for(let i=0;i<n;i++)if(seen[i]){
+   let j=next(i);
+   s+=face([P[i],P[j],Q[j],Q[i]],regular?['#69accf','#4786ae','#a6d9ef','#76bdda','#5089b0','#70b9dd'][i]:pal[i===2?1:2]);
+  }
+  s+=face(P,pal[0]);
+  if(blocks){
+   const B=(x,y,k)=>[L+scale*(x+.55*y),T+V+scale*(k-.36*y)];
+   const rule=(p,q)=>line(...p,...q,'#3e7188',.95);
+   if(hint){
+    s+=face([B(0,0,z-1),B(w,0,z-1),B(w,0,z),B(0,0,z)],gold);
+    s+=face([B(w,0,z-1),B(w,d,z-1),B(w,d,z),B(w,0,z)],'#eba944');
+   }
+   for(let x=1;x<w;x++)s+=rule(B(x,0,z),B(x,0,0))+rule(B(x,0,0),B(x,d,0));
+   for(let y=1;y<d;y++)s+=rule(B(0,y,0),B(w,y,0))+rule(B(w,y,0),B(w,y,z));
+   for(let k=1;k<z;k++)s+=rule(B(0,0,k),B(w,0,k))+rule(B(w,0,k),B(w,d,k));
+   if(hint)s+=txt(160,153,'1だん ＝ '+w+' × '+d+' こ',14,ink);
+  }
+  const mark=hint&&kind==='edge';
+  for(const hidden of [true,false]){
+   if(blocks&&hidden)continue;
+   for(let i=0;i<n;i++){
+    let j=next(i);
+    const paint=(p,q,c)=>edge(p,q,hidden,mark?colors[c]:hidden?muted:ink,mark?2.9:hidden?1.45:1.8);
+    if(!hidden)s+=paint(P[i],P[j],0);
+    if(hidden!==seen[i])s+=paint(Q[i],Q[j],1);
+    if(hidden!==front(i))s+=paint(P[i],Q[i],2)
+   }
+  }
+  if(hint&&kind==='vertex'){
+   for(let i=0;i<n;i++)s+=dot(...P[i],5.3,gold)+dot(...Q[i],5.3,front(i)?pink:'white');
+  }
+  return s
+ }
+ function ballSketch(){
+  return '<defs><radialGradient id="stBall" cx=".30" cy=".22" r=".82"><stop stop-color="#fdfefe"/><stop offset=".42" stop-color="#b9eafa"/><stop offset=".8" stop-color="#68b2d8"/><stop offset="1" stop-color="#347ba2"/></radialGradient></defs><ellipse cx="166" cy="148" rx="55" ry="7" fill="#15334c" opacity=".11"/>'+dot(160,80,68,'url(#stBall)')+'<path d="M92 80a68 21 0 0 1 136 0" fill="none" stroke="#335b75" stroke-width="1.3" stroke-dasharray="4 4"/><path d="M92 80a68 21 0 0 0 136 0" fill="none" stroke="#335b75" stroke-width="1.6"/>';
+ }
+ function columnView(cyl,b,c,a,hint){
+  const edge='#184359',red='#aa351e',dark='#095b66',cap='#ffda78';
+  const H=58+3*a,top=cyl?36:16,baseY=top+H;
+  const face=(points,color)=>'<polygon points="'+points.join(' ')+'" fill="'+color+'" stroke="'+edge+'" stroke-width="1.7" stroke-linejoin="round"/>';
+  const path=(d,col,style='')=>'<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="1.6" '+style+'/>';
+  const hidden=d=>path(d,'#376379','stroke-dasharray="4 4"');
+  const shadow='<ellipse cx="142" cy="'+(H+53)+'" rx="91" ry="13" fill="#193d52" opacity=".08"/>';
+  const layers=f=>hint?many(a-1,j=>f((j+1)*H/a)):'';
+  const side=cyl?215:222;
+  let art=shadow;
+  if(cyl){
+   const id='studyCylinderLight';
+   art+='<defs><linearGradient id="'+id+'"><stop stop-color="#4898b7"/><stop offset=".32" stop-color="#c2efff"/><stop offset=".68" stop-color="#79c5e7"/><stop offset="1" stop-color="#31769c"/></linearGradient></defs>';
+   const arc=y=>'M59 '+y+' a78 26 0 0 0 156 0';
+   art+='<path d="'+arc(baseY)+' V36 H59 Z" fill="url(#'+id+')" stroke="'+edge+'" stroke-width="1.7"/>';
+   art+=hidden('M59 '+baseY+' a78 26 0 0 1 156 0')+layers(d=>path(arc(top+d),'#468799'));
+   art+='<ellipse cx="137" cy="36" rx="78" ry="26" fill="'+cap+'" stroke="'+edge+'" stroke-width="1.8"/>';
+   art+=line(137,36,215,36,red,3)+dot(137,36,3,red)+txt(171,29,c+'cm',14,red)+txt(105,41,'はんけい',12,red);
+  }else{
+   const A=[52,36],B=[181,68],C=[222,16],F=[133,56];
+   const down=([x,y])=>[x,y+H],D=down(A),E=down(B),G=down(C);
+   art+=face([A,B,E,D],'#a3def4')+face([B,C,G,E],'#509fc4');
+   art+=hidden('M'+D+' L'+G)+layers(d=>path('M52 '+(36+d)+' L181 '+(68+d)+' L222 '+(16+d),'#568da5'));
+   art+=face([A,B,C],cap)+line(...A,...B,dark,3)+line(...F,...C,red,2.5);
+   art+=path('M122 53.3 l10 -4.5 11 2.7',red);
+   art+=line(172,38,138,17,red,1.4)+line(138,17,115,17,red,1.4);
+   art+=txt(77,22,c+'cm',16,red);
+   art+='<g transform="translate(109 68) rotate(13.93)">'+box(-30,-13,60,22,'#ffffff',6)+txt(0,3,2*b+'cm',15,dark)+'</g>';
+  }
+  const x=242;
+  art+=line(side+3,top,x+6,top,edge,1)+line(side+3,baseY,x+6,baseY,edge,1)+line(x,top+2,x,baseY-2,edge,2);
+  art+=face([[x,top],[x-3,top+6],[x+3,top+6]],edge)+face([[x,baseY],[x-3,baseY-6],[x+3,baseY-6]],edge);
+  art+=txt(279,top+H/2+6,a+'cm',17,edge);
+  return art
+ }
+ function symmetry(i){
+  const turn=i%2===1, sign=r(0,1)?1:-1;
+  const axis='{対称|たいしょう}の{軸|じく}',center='{対称|たいしょう}の{中心|ちゅうしん}';
+  const poly=(p,f)=>'<polygon points="'+p.join(' ')+'" fill="'+f+'" stroke="'+navy+'" stroke-width="1.8" stroke-linejoin="round"/>';
+  const dash=(p,q)=>'<path d="M'+p+' L'+q+'" fill="none" stroke="'+teal+'" stroke-width="2" stroke-dasharray="5 3"/>';
+  let ask,ans,opts,guide,why,draw,task,act=turn?'180°{回|まわ}す':'{折|お}って{重|かさ}ねる';
+  if(i<6){
+   let dx=r(25,48),w=r(74,92),h=r(40,51);
+   const pts=turn?[[160-w+dx,80-h],[160+w,80-h],[160+w-dx,80+h],[160-w,80+h]]:[[160-dx,80-h],[160+dx,80-h],[160+w,80+h],[160-w,80+h]];
+   const [A,B,C,D]=pts,O=[160,80],mid=[160,80-h];
+   const anim=turn?'<animateTransform attributeName="transform" type="rotate" from="0 160 80" to="180 160 80" dur="1.6s" fill="freeze"/>':'<animateTransform attributeName="transform" type="scale" from="1 1" to="-1 1" dur="1.5s" fill="freeze"/>';
+   const half=turn?[A,B,C]:[A,mid,[160,80+h],D];
+   draw=show=>{
+    let s=poly(pts,'#c5eaf8')+poly(half,'#ffe2a0');
+    if(show&&i<2)s+=(turn?'<g opacity=".78">'+anim+poly(half,gold)+'</g>':'<g transform="translate(160 0)"><g opacity=".82">'+anim+poly(half.map(([x,y])=>[x-160,y]),gold)+'</g></g>');
+    if(turn)s+=dash(A,C)+(show?dash(B,D):'')+dot(...O,4,navy)+txt(160,69,'O',13);
+    else s+=dash([160,8],[160,153])+txt(171,21,'ℓ',16);
+    s+=many(4,j=>txt(pts[j][0]+(j===0||j===3?-11:11),pts[j][1]+(j<2?-5:14),'ABCD'[j],15));
+    if(i===2&&show)s+=box(160,mid[1],11,11,'white',0);
+    if(i===3)s+=txt((A[0]+160)/2+5,(A[1]+80)/2-9,dist+'cm',14);
+    if(i===4)s+=line(...A,...D,teal,4)+txt((A[0]+D[0])/2-24,84,dist+'cm',14)+(show?line(...B,...C,pink,4):'');
+    if(i===5)s+=txt(A[0]+21,A[1]+19,angle+'°',14)+(show?txt(C[0]-20,C[1]-9,'？',16):'');
+    return s
+   };
+   const dist=r(3,9),angle=Math.round(90+Math.atan(dx/(2*h))*180/Math.PI);
+   if(i===0){
+    ask='この{台形|だいけい}を{線|せん} ℓ で{折|お}ると、{辺|へん} AD に{重|かさ}なる{辺|へん}は？';
+    opts=['AB','BC','CD'];ans='BC';guide='A と B、D と C が{重|かさ}なるよ。{両端|りょうたん}がどこに{移|うつ}るか{見|み}よう。';why='AD と BC が{重|かさ}なり、'+axis+'は ℓ だよ。'
+   }else if(i===1){
+    ask='この{平行四辺形|へいこうしへんけい}を O の{周|まわ}りに180°{回|まわ}すと、{辺|へん} AB に{重|かさ}なる{辺|へん}は？';
+    opts=['BC','CD','DA'];ans='CD';guide='O を{動|うご}かさずに{半回転|はんかいてん}。A は C に、B は D に{移|うつ}るよ。';why='{図形|ずけい}がぴったり{重|かさ}なり、AB は CD に{移|うつ}るよ。'
+   }else if(i===2){
+    act='{交|まじ}わり{方|かた}を{見|み}る';ask='A と B は{線対称|せんたいしょう}な{図形|ずけい}の{対応|たいおう}する{点|てん}です。AB と '+axis+' が{交|まじ}わる{角度|かくど}は？';
+    ans='90°';opts=['45°','60°','90°','180°'];guide='{折|お}り{目|め}は AB の{真|ま}ん{中|なか}を{通|とお}り、AB と{垂直|すいちょく}に{交|まじ}わるよ。';why='{垂直|すいちょく}に{交|まじ}わるので 90°。'
+   }else if(i===3){
+    act='{対応|たいおう}する{点|てん}を{結|むす}ぶ';ask=center+'は O。AO が '+dist+'cm のとき、AC は{何|なん}cm？';ans=2*dist;opts=[dist,ans,ans+1,ans-1];guide='O は AC の{真|ま}ん{中|なか}。AO と OC の{長|なが}さは{同|おな}じだよ。';why='AC ＝ AO ＋ OC ＝ '+dist+'＋'+dist+' ＝ '+ans+'cm。'
+   }else if(i===4){
+    act='{対応|たいおう}する{辺|へん}を{見|み}る';ask='ℓ を{軸|じく}とする{線対称|せんたいしょう}な{台形|だいけい}です。BC は{何|なん}cm？';ans=dist;opts=[dist,dist*2,dist+1,dist-1];guide='BC に{重|かさ}なる{辺|へん}を{探|さが}そう。';why='AD と BC は{対応|たいおう}するので、どちらも '+dist+'cm。'
+   }else{
+    act='{対応|たいおう}する{角|かく}を{見|み}る';ask='O を{中心|ちゅうしん}とする{点対称|てんたいしょう}な{図形|ずけい}です。{角|かく} BCD は{何度|なんど}？';ans=angle;opts=[angle,180-angle,90,angle+10];guide='{半回転|はんかいてん}すると C に{重|かさ}なる{頂点|ちょうてん}はどこかな？';why='{角|かく} DAB と{角|かく} BCD は{対応|たいおう}するので、どちらも '+angle+'°。'
+   }
+  }else{
+   const vertical=r(0,1)===1,off=vertical?sign*r(0,1):0;
+   const shift=i===7?sign:0;const map=([x,y])=>vertical?[x+off,y+shift]:[y+shift,x+off];
+   const px=([x,y])=>[160+30*x,120+30*y];
+   const transform=([x,y])=>[-x,turn?-y:y];
+   const O=map([0,0]),edge=[map([0,-3]),map([0,3])];
+   const src=[[-r(1,2),-2],[-3,r(-1,1)],[-1,r(1,2)]];
+   const P=src.map(map),Q=src.map(transform).map(map);
+   const set=turn?[[-1,-2],[2,-2],[3,0],[1,2],[-2,2],[-3,0]]:[[-1,-2],[1,-2],[3,1],[2,2],[-2,2],[-3,1]];
+   const hex=set.map(map),hint=turn?center:axis;
+   task={points:[],targets:i===6?edge:i===7?[O]:Q,px,mode:i};
+   act='{手掛|てが}かりを{見|み}る';
+   if(i===6){
+    ask=axis+'を{引|ひ}こう。{方眼|ほうがん}の{外枠|そとわく}と{交|まじ}わる2か{所|しょ}をタップ。';
+    ans=vertical?'たて':'よこ';guide='{重|かさ}なる2つの{頂点|ちょうてん}の{真|ま}ん{中|なか}を{通|とお}る{線|せん}を{探|さが}そう。';why='{両側|りょうがわ}がぴったり{重|かさ}なる{直線|ちょくせん}が'+axis+'だよ。'
+   }else if(i===7){
+    ask=center+'を{探|さが}して、{方眼|ほうがん}の{交点|こうてん}をタップ。';ans='O';guide='{向|む}かい{合|あ}う{頂点|ちょうてん}を2{組|くみ}{結|むす}んでみよう。';why='3{組|くみ}の{線分|せんぶん}すべての{中点|ちゅうてん}が O だよ。'
+   }else{
+    ask=(turn?'O を{中心|ちゅうしん}に180°{回|まわ}した':'{緑|みどり}の{線|せん}で{折|お}り{返|かえ}した')+'{三角形|さんかくけい}をかこう。A、B、C の{順|じゅん}に{移|うつ}る{先|さき}をタップ。';
+    ans='△A′B′C′';guide=turn?'O までの{横|よこ}と{縦|たて}のマスを{数|かぞ}え、O からさらに{同|おな}じだけ{進|すす}もう。':'{軸|じく}に{垂直|すいちょく}にマスを{数|かぞ}え、{反対側|はんたいがわ}へ{同|おな}じだけ{進|すす}もう。';
+    why=turn?'AA′、BB′、CC′ の{中点|ちゅうてん}はすべて O だよ。':'AA′、BB′、CC′ は{軸|じく}と{垂直|すいちょく}に{交|まじ}わり、{軸|じく}で{二等分|にとうぶん}されるよ。'
+   }
+   draw=h=>{
+    const chosen=task.points,done=task.solved;
+    let svg=many(9,j=>line(40+j*30,30,40+j*30,210,'#b1c9cf',1))+many(7,j=>line(40,30+j*30,280,30+j*30,'#b1c9cf',1));
+    svg+=poly((i<8?hex:P).map(px),'#76cced66');
+    if(i===6&&h)svg+=dash(px(hex[0]),px(hex[1]))+dash(px(hex[2]),px(hex[5]));
+    if(i===7&&(h||done))svg+=many(done?3:2,j=>dash(px(hex[j]),px(hex[j+3])));
+    if(i>=8){
+     svg+=turn?dot(...px(O),5,navy)+txt(px(O)[0]+12,px(O)[1]-6,'O'):line(...px(edge[0]),...px(edge[1]),teal,3);
+     svg+=many(3,j=>{let [x,y]=px(P[j]);return dot(x,y,4,navy)+txt(x-12,y-7,'ABC'[j],14)});
+     if(h||done)svg+=many(done?3:1,j=>dash(px(P[j]),px(done?Q[j]:turn?O:map([0,src[j][1]]))));
+    }
+    if(chosen.length===3)svg+=poly(chosen.map(px),'#ffcc6580');
+    if(chosen.length===2)svg+=line(...px(chosen[0]),...px(chosen[1]),'#ad5100',3);
+    svg+=chosen.map((v,j)=>{let [x,y]=px(v);return dot(x,y,6,gold)+(i>=8?txt(x+12,y-8,'ABC'[j]+'′',14):i===7&&done?txt(x+13,y-8,'O'):'')}).join('');
+    if(!done)svg+=many(63,j=>{let x=j%9-4,y=Math.floor(j/9)-3;return '<rect data-node="'+x+','+y+'" x="'+(145+x*30)+'" y="'+(105+y*30)+'" width="30" height="30" fill="transparent" style="cursor:pointer"/>'});
+    return svg
+   }
+   opts=[]
+  }
+  return {k:'symmetry',ask,ans,opts:mix(opts),draw,act,why,guide,task}
+ }
+
  function upper(type,i){
   const a=r(2,9),b=r(2,7),c=r(2,5),pick=xs=>xs[r(0,xs.length-1)],gcd=(x,y)=>y?gcd(y,x%y):x;
   const format=(n,d)=>{let g=gcd(n,d);return d===g?String(n/g):n/g+'/'+d/g};
@@ -1596,7 +1786,34 @@ const study11=(()=>{
     step=div?p+' × '+e+'/'+y:(mixing?'1 ＋ ':'')+'('+x+'×'+y+') / ('+d+'×'+e+')';
     guide=div?'わる ぶんすうを ひっくりかえして かけよう。':mixing?'かけざんを すませてから 1を たそう。':'ぶんしどうし、ぶんぼどうしを かけよう。'
    }
-   ans=format(n,m);ask=type==='reduce'?calc+' を やくぶんすると？':calc+' ＝ ？';why=calc+' ＝ '+ans;draw=panel(calc,step);
+   ans=format(n,m);ask=type==='reduce'?calc+' を やくぶんすると？':calc+' ＝ ？';   draw=h=>fractionBoard(calc,step,h);
+   const result=n+'/'+m;
+   const conclusion=(gcd(n,m)>1?'。{約分|やくぶん}すると '+ans:'')+'。';
+   if(type==='fmul'||type==='fmix'){
+    act='マスに わける';
+    const cells=x*y,den=d*e;
+    draw=h=>{
+     const width=h?156:208,left=h?12:56,top=17;
+     let pic=many(d*e,j=>{
+      const col=j%d,row=Math.floor(j/d);
+      return box(left+col*width/d,top+row*126/e,width/d,126/e,col>=x?'#ffffff':h&&row<y?gold:blue,0)
+     });
+     if(!h)return many(d,j=>box(left+j*width/d,top,width/d,126,j<x?blue:'white',0));
+     return pic+equation(step,244,79,139,20)
+    };
+    guide='① {初|はじ}めに{青|あお}くしたのは{全体|ぜんたい}の '+p+'。<br>② '+e+'{段|だん}に{分|わ}け、'+y+'{段|だん}を{黄色|きいろ}に。<br>③ {分母|ぶんぼ}は{全部|ぜんぶ}のマスの{数|かず}、{分子|ぶんし}は{黄色|きいろ}のマスの{数|かず}だよ。'+(type==='fmix'?'<br>{最後|さいご}に 1 を{足|た}そう。':'');
+    why='{全部|ぜんぶ}で '+d+'×'+e+'＝'+den+' マス。{黄色|きいろ}は '+x+'×'+y+'＝'+cells+' マス。<br>'+p+' × '+q+' ＝ '+cells+'/'+den+(type==='fmix'?'<br>1 ＋ '+cells+'/'+den+' ＝ '+result:'')+conclusion;
+   }else if(type==='fdiv'){
+    guide='{割|わ}る{数|かず}を 1 にするために、{両方|りょうほう}に '+e+'/'+y+' を{掛|か}けるよ。<br>'+q+' × '+e+'/'+y+' ＝ 1 だから、{左|ひだり}の{掛|か}け{算|ざん}だけが{残|のこ}るよ。';
+    why=calc+' ＝ '+step+' ＝ '+result+conclusion;
+   }else if(type==='reduce'){
+    guide='{分子|ぶんし}と{分母|ぶんぼ}を、どちらも '+gcd(n,m)+' で{割|わ}ろう。{分|わ}け{方|かた}が{変|か}わっても、{大|おお}きさは{同|おな}じだよ。';
+    why=calc+' ＝ '+ans+'。{上|うえ}も{下|した}も '+gcd(n,m)+' で{割|わ}ったよ。';
+   }else{
+    guide='① 1つ{分|ぶん}の{大|おお}きさを 1/'+l+' にそろえよう。<br>② {分母|ぶんぼ}は '+l+' のまま、{分子|ぶんし}だけを'+(type==='fadd'?'{足|た}す':'{引|ひ}く')+'よ。';
+    why=step+' ＝ '+result+conclusion;
+   }
+
    opts=[ans,...mix([n+1,n+2,n+m,n+3,n+4].map(t=>format(t,m)).filter((z,j,arr)=>arr.indexOf(z)===j)).slice(0,3)];break}
   case 'triangle':case 'para':case 'trap':case 'diamond':{
    let tri=type==='triangle',trap=type==='trap',diamond=type==='diamond',height=2*c,w=2*(c+2),top=w-4;
@@ -1621,8 +1838,8 @@ const study11=(()=>{
   case 'faces':{
    let n=r(3,6),v=i%2?'めん':'ちょうてん',m=v==='めん';
    ask=n+'かくちゅうの '+v+'は いくつ？';ans=m?n+2:n*2;
-   let pts=seq(n,j=>[160+70*Math.sin(j*2*Math.PI/n),50-32*Math.cos(j*2*Math.PI/n)]);
-   draw=h=>poly(pts.map(([x,y])=>[x,y+62]).join(' '),h?gold:blue)+many(n,j=>line(...pts[j],pts[j][0],pts[j][1]+62))+poly(pts.join(' '),h?gold:blue)+(h&&!m?many(n,j=>dot(...pts[j],5,pink)+dot(pts[j][0],pts[j][1]+62,5,pink)):'');
+   draw=h=>solidSketch('prism:'+(m?'face':'vertex'),h,n);
+   act=m?'{底面|ていめん}を{見|み}る':'{頂点|ちょうてん}を{見|み}る';
    guide=m?'うえと したの 2めんに、まわりの めんを たそう。':'うえと したに おなじ かずの ちょうてんが あるよ。';why=n+(m?'＋2':'×2')+'＝'+ans;break}
   case 'change':{
    let x=a*b;ask='まいふん '+a+'Lずつ みずを いれます。'+x+'Lに なるのは なんぷんご？';
@@ -1632,10 +1849,12 @@ const study11=(()=>{
     let cyl=type==='cylinder',base=cyl?c*c*3.14:b*2*c/2;
     ask=(cyl?'えんちゅう':'さんかくちゅう')+'の たいせきは なんcm³？'+(cyl?' えんしゅうりつは 3.14。':'');
     if(cyl)decimal(c*c*314*a);else ans=base*a;
-    draw=h=>box(100,34,120,91,blue,0)+(cyl?many(2,j=>'<ellipse cx="160" cy="'+(34+91*j)+'" rx="60" ry="20" fill="'+(j?blue:gold)+'" stroke="'+navy+'"/>')+line(160,34,220,34)+txt(188,29,c+'cm',12):poly('100,34 220,34 132,7',gold)+txt(160,58,'ていへん '+2*b+'cm',13)+txt(160,77,'たかさ '+c+'cm',13))+txt(251,86,a+'cm')+(h?label(156,'ていめんせき × '+a):'');
-    guide='きいろの ていめんの めんせきに、ちゅうの たかさを かけよう。';why=(cyl?c+'×'+c+'×3.14':2*b+'×'+c+'÷2')+'×'+a+'＝'+ans+'cm³';break}
+    draw=h=>columnView(cyl,b,c,a,h);
+    act='{一段|いちだん}ずつ{見|み}る';
+    guide=(cyl?'{黄色|きいろ}い{円|えん}の{半径|はんけい}は '+c+'cm。{底面積|ていめんせき}は '+c+'×'+c+'×3.14。':'{黄色|きいろ}い{三角形|さんかくけい}の{底辺|ていへん}は '+2*b+'cm、{赤|あか}い{線|せん}が{高|たか}さ '+c+'cm。{底面積|ていめんせき}は '+2*b+'×'+c+'÷2。')+'<br>1cmずつ '+a+' {段|だん}あるので、{底面積|ていめんせき}に{柱|ちゅう}の{高|たか}さ '+a+'cm を{掛|か}けよう。';
+    why=(cyl?c+'×'+c+'×3.14':2*b+'×'+c+'÷2')+'×'+a+'＝'+ans+'cm³';break}
    let w=type==='block'?c:b,d=type==='block'?c:r(2,4),z=c;ans=w*d*z;ask='1cm³の つみきを すきまなく つんだよ。ぜんぶで なんこ？';
-   draw=h=>many(z,j=>many(d,k=>many(w,l=>{let x=150-w*12+l*24+(d-1-k)*9,y=120-j*16-(d-1-k)*9;return poly([x+24,y,x+33,y-9,x+33,y+7,x+24,y+16].join(' '),'#61a39f')+box(x,y,24,16,h&&j===0?gold:blue,0)+poly([x,y,x+9,y-9,x+33,y-9,x+24,y].join(' '),'#d2f5ee')})))+(h?label(156,'1だんは '+w+' × '+d+' こ'):'');
+   draw=h=>solidSketch('blocks',h,4,w,d,z);
    act='1だんを みる';guide='1だんの こすうに だんすうを かけよう。';why=w+'×'+d+'×'+z+'＝'+ans+'こ。';break}
   case 'circleArea':case 'rim':case 'diam':{
    let area=type==='circleArea',rev=type==='diam',radius=r(2,10),diam=radius*2,per=diam*314/100;
@@ -1664,14 +1883,29 @@ const study11=(()=>{
    else if(type==='sale'){ask=total*10+'えんの '+a*10+'％びき。はらうのは なんえん？';ans=y*b*10;guide='きいろが ねびき。のこりの あおが はらう ぶんだよ。';why=total*10+'×'+y/10+'＝'+ans+'えん。'}
    else if(type==='percent'){ask=total+'にんの うち '+part+'にんは なん％？';ans=x*10;guide='くらべる かず ÷ もとの かず × 100。';why=part+'÷'+total+'×100＝'+ans+'％';}
    else{ask='ぜんぶで '+total+'にん。きいろは なんにん？';ans=part;guide='ぜんぶを 10とうぶん。1つが 10％だよ。';why=total+'÷10×'+x+'＝'+ans+'にん。'}
-   if(type==='pie'){draw=h=>many(10,j=>{let p=t=>[160+62*Math.sin(t*Math.PI/5),72-62*Math.cos(t*Math.PI/5)].join(' ');return '<path d="M160 72 L'+p(j)+' A62 62 0 0 1 '+p(j+1)+' Z" stroke="white" fill="'+(j<x?gold:blue)+'"/>'})+label(155,h?'きいろ '+x*10+'％':'1つ 10％')}
-   else draw=h=>many(x+y,j=>box(20+j*280/(x+y),50,280/(x+y),50,j<x?gold:blue,0))+label(32,ratio?'きいろ ： あお':'ぜんぶで 100％')+label(132,h?(ratio?'1つぶんは '+b:'きいろ '+x*10+'％ ・ あお '+y*10+'％'):ratio?x+' ： '+y:'1つ 10％');break}
-  case 'mirror':case 'turn':{
-   let turn=type==='turn',dx=r(1,3),dy=r(1,3)*(r(0,1)?1:-1),X=160-20*dx,Y=80+20*dy;
-   let points=[[160+20*dx,turn?80-20*dy:Y],[160+20*dx,turn?Y:80-20*dy],[X,80-20*dy]],names=mix(['ア','イ','ウ']);ans=names[0];opts=names.slice();
-   ask=turn?'まんなかの くろい てんを ちゅうしんに、あかい てんを はんかいてんすると？':'たての ふとい せんで おると、あかい てんに かさなるのは？';
-   draw=h=>many(7,j=>line(100+j*20,20,100+j*20,140,'#b7cdd3',1)+line(100,20+j*20,220,20+j*20,'#b7cdd3',1))+(turn?dot(160,80,4,navy):line(160,8,160,152,navy,3))+(h?line(X,Y,...points[0],teal,3):'')+dot(X,Y,7,'#d64330')+many(3,j=>dot(...points[j],13,gold)+txt(points[j][0],points[j][1]+5,names[j],14));
-   guide=turn?'ちゅうしんを とおって はんたいがわへ おなじだけ すすむよ。':'おなじ たかさで、おりめからの マスの かずを そろえよう。';why=guide+' こたえは '+ans+'。';act='たいおうする てんを みる';break}
+   if(ratio){
+    const count=x+y,pitch=Math.min(48,286/count),left=160-count*pitch/2;
+    act='{同|おな}じ{数|かず}ずつ{囲|かこ}む';
+    if(type==='split'){
+     ask='{丸|まる}は{全部|ぜんぶ}で '+total+'{個|こ}。{黄色|きいろ}と{青|あお}の{個数|こすう}の{比|ひ}は '+x+'：'+y+' です。{黄色|きいろ}は{何個|なんこ}？';
+     guide=x+'＋'+y+'＝'+count+'{組|くみ}。'+total+'{個|こ}を'+count+'{組|くみ}に{分|わ}けると、1{組|くみ}に'+b+'{個|こ}。{黄色|きいろ}は'+x+'{組|くみ}だから、'+b+'×'+x+' を{計算|けいさん}しよう。';
+     why=total+'÷'+count+'＝'+b+'{個|こ}。{黄色|きいろ}は '+b+'×'+x+'＝'+part+'{個|こ}。';
+    }else{
+     guide='{黄色|きいろ}と{青|あお}を'+b+'{個|こ}ずつ{囲|かこ}もう。{丸|まる}の{個数|こすう}の{比|ひ}と、{組|くみ}の{数|かず}の{比|ひ}は{同|おな}じだよ。';
+     why=part+'÷'+b+'＝'+x+'、'+y*b+'÷'+b+'＝'+y+'。{比|ひ}は '+ans+'。';
+    }
+    draw=h=>label(22,'ぜんぶで '+total+'こ　○ ＝ 1こ')+many(count,j=>{
+     let col=j<x?gold:blue,cx=left+pitch*(j+.5),step=Math.min(22,94/b);
+     return (h?box(cx-pitch/2+1,31,pitch-2,99,j<x?'#fff1c7':'#dcf2ff',7):'')+many(b,t=>dot(cx,80+(t-(b-1)/2)*step,Math.min(9,step*.4),h||type==='ratio'?col:'white'));
+    })+label(153,h?'きいろ '+x+'くみ　あお '+y+'くみ':type==='split'?'きいろ ： あお ＝ '+x+' ： '+y:'きいろ '+part+'こ　あお '+y*b+'こ');
+   }else if(type==='pie'){
+    draw=h=>many(10,j=>{let p=t=>[86+62*Math.sin(t*Math.PI/5),79-62*Math.cos(t*Math.PI/5)].join(' ');return '<path d="M86 79 L'+p(j)+' A62 62 0 0 1 '+p(j+1)+' Z" stroke="white" fill="'+(j<x?gold:blue)+'"/>'})+txt(231,44,'ぜんぶ '+total+'にん',16)+txt(231,83,'1めもり 10％',15)+txt(231,123,h?'10％ ＝ '+b+'にん':'きいろ '+x*10+'％',15);
+   }else{
+    const sale=type==='sale',u=sale?'えん':'にん',v=sale?b*10:b;
+    draw=h=>label(24,'100％ ＝ '+10*v+u)+line(20,39,300,39)+line(20,34,20,44)+line(300,34,300,44)+many(10,j=>box(20+j*28,50,28,44,j<x?gold:blue,0)+(h?txt(34+j*28,77,v,13):''))+label(119,'1めもり ＝ 10％'+(h?' ＝ '+v+u:''))+label(152,sale?'きいろ：ねびき　あお：はらう':'きいろ '+(type==='percent'?part+u:x*10+'％'));
+   }
+   break}
+  case 'mirror':case 'turn':return symmetry(i);
   case 'scale':case 'map':case 'convert':case 'capacity':{
    if(type==='scale'){let rev=Math.floor(i/2)%2===1;ask=rev?a*c+'cmの へんを '+c+'ぶんの1に すると なんcm？':a+'cmの へんを '+c+'ばいに すると なんcm？';ans=rev?a:a*c;guide=rev?'もとの ながさを わろう。':'もとの ながさに ばいすうを かけよう。';why=rev?a*c+'÷'+c+'＝'+ans:a+'×'+c+'＝'+ans;draw=h=>box(20,36,280/c,20,gold)+many(h?c:1,j=>box(20+j*280/c,94,h?280/c:280,20,blue)) +label(144,'あおは きいろの '+c+'ばい');break}
    let map=type==='map',cap=type==='capacity',f=map?b*1000:cap?1000:10000;
@@ -1709,10 +1943,10 @@ const study11=(()=>{
     let n=r(1123,9899),v=[10,100,1000][r(0,2)];ask=n+' の '+v+'のくらいの すうじは？';ans=Math.floor(n/v)%10;guide='みぎから 1、10、100、1000 の じゅんだよ。';why=v+'のくらいは '+ans+'。';draw=h=>many(4,j=>box(26+j*68,32,64,94,h&&10**(3-j)===v?gold:blue)+txt(58+j*68,65,h?10**(3-j):'・')+txt(58+j*68,108,String(n)[j],28));break}
    case 'times':case 'groups':{
     let y=Math.min(6,b);if(type==='times')y=b;
-    ask=type==='times'?a+' × '+y+' ＝ ？':'1さらに '+a+'こずつ。'+y+'さらで なんこ？';ans=a*y;guide='1だんの かずに、だんの かずを かけよう。';why=a+'×'+y+'＝'+ans;act='まとまりを みる';draw=h=>many(y,j=>many(a,t=>dot(160+(t-(a-1)/2)*26,72+(j-(y-1)/2)*15.5,7,h&&j%2?gold:blue))+(h?txt(294,76+(j-(y-1)/2)*15.5,j+1,12):''));break}
+    ask=type==='times'?a+' × '+y+' ＝ ？':'1さらに '+a+'こずつ。'+y+'さらで なんこ？';ans=a*y;guide='1だんの かずに、だんの かずを かけよう。';why=a+'×'+y+'＝'+ans;act='まとまりを みる';draw=h=>many(y,j=>(type==='groups'?box(160-a*13,61+(j-(y-1)/2)*23,a*26,21,'white',10):'')+many(a,t=>dot(160+(t-(a-1)/2)*26,72+(j-(y-1)/2)*(type==='groups'?23:15.5),7,h&&j%2?gold:blue))+(h?txt(294,76+(j-(y-1)/2)*(type==='groups'?23:15.5),j+1,12):''));break}
    case 'part':case 'share':{
     let d=grade===10?r(2,4):r(4,9),n=grade===10?1:r(1,d-1);
-    if(type==='share'){let x=a*d;ask=x+'この '+d+'ぶんの 1は なんこ？';ans=a;why=x+'こを '+d+'つに わけると、1つぶんは '+a+'こ。';draw=grid(a,d)}
+    if(type==='share'){let x=a*d;ask=x+'この '+d+'ぶんの 1は なんこ？';ans=a;why=x+'こを '+d+'つに わけると、1つぶんは '+a+'こ。';draw=h=>txt(160,23,'ぜんぶで '+x+'こ')+many(d,j=>(h?box(160-a*14,33+j*25,a*28,24,j?'white':'#ffecb9',7):'')+many(a,t=>dot(160+(t-(a-1)/2)*26,45+j*25,8,h&&!j?gold:blue)))+(h?txt(160,153,'きいろ ＝ 1くみ'):'')}
     else{ask='きいろは ぜんたいの どれだけ？';pick(n+'/'+d,[n+'/'+(d+1),n+'/'+(d+2),(n+1)+'/'+d]);why=d+'つに わけた うちの '+n+'つ。'+n+'/'+d+' だよ。';draw=h=>many(d,j=>box(25+j*270/d,44,270/d,65,j<n?gold:'white',0)+(h?txt(25+(j+.5)*270/d,136,j+1):''))}
     guide='おなじ おおきさに わけた かずを かぞえよう。';act='わけかたを みる';break}
    case 'multi':case 'div':case 'rem':case 'divide':{
@@ -1760,10 +1994,14 @@ const study11=(()=>{
     act=type==='corners'?'かどを みる':'へんの ながさを くらべる';break}
    case 'solid':case 'cube':{
     let j=i<3?i:r(0,2),v=['めん','へん','ちょうてん'][j];ask='はこの '+v+'は いくつ？';ans=[6,12,8][j];guide=['むかいあう めんを 2つずつ くみに しよう。','てまえと おく、それを つなぐ へんを かぞえよう。','てまえと おくの かどを かぞえよう。'][j];why=['2＋2＋2＝6','4＋4＋4＝12','4＋4＝8'][j];
-    let w=type==='cube'?88:140;draw=h=>box(110,13,w,88,'#e1f4ee',0)+box(65,56,w,88,h&&!j?gold:blue,0)+many(4,k=>{let x=65+k%2*w,y=k<2?56:144;return line(x,y,x+45,y-43,h&&j===1?pink:navy,3)+(h&&j===2?dot(x,y,6,gold)+dot(x+45,y-43,6,gold):'')});break}
+    act=['{面|めん}を{色分|いろわ}けする','{辺|へん}を{色分|いろわ}けする','{頂点|ちょうてん}を{見|み}る'][j];
+    guide=['{上|うえ}と{下|した}、{前|まえ}と{後|うし}ろ、{左|ひだり}と{右|みぎ}が{向|む}かい{合|あ}うよ。{見|み}えない{面|めん}も{数|かぞ}えよう。',
+     '{緑|みどり}は{上|うえ}、{赤|あか}は{下|した}、{紫|むらさき}は{上下|じょうげ}をつなぐ{辺|へん}。{破線|はせん}は{奥|おく}に{隠|かく}れた{辺|へん}だよ。',
+     '{上|うえ}と{下|した}の{角|かど}を{数|かぞ}えよう。{奥|おく}に{隠|かく}れた{白|しろ}い{点|てん}も{頂点|ちょうてん}だよ。'][j];
+    draw=h=>solidSketch('box:'+['face','edge','vertex'][j],h,4,type==='cube'?1:1.63,1,1);break}
    case 'circle':case 'ball':{
     let d=r(2,12),rev=r(0,1);ask=(type==='ball'?'きゅう':'えん')+'の '+(rev?'ちょっけいが '+2*d+'cm。はんけい':'はんけいが '+d+'cm。ちょっけい')+'は なんcm？';ans=rev?d:2*d;guide='ちょっけいは はんけい 2つぶん。';why=rev?2*d+'÷2＝'+d+'cm':d+'×2＝'+2*d+'cm';
-    draw=h=>dot(160,80,68,blue)+(type==='ball'?'<ellipse cx="160" cy="80" rx="68" ry="22" fill="none" stroke="#386276" stroke-dasharray="4 3"/>':'')+line(160,80,228,80,teal,4)+(h||rev?line(92,80,160,80,pink,4):'')+dot(160,80,4,navy)+txt(rev?160:194,66,(rev?2*d:d)+'cm');break}
+    draw=h=>(type==='ball'?ballSketch():dot(160,80,68,blue))+line(160,80,228,80,teal,4)+(h||rev?line(92,80,160,80,pink,4):'')+dot(160,80,4,navy)+txt(rev?160:190,type==='ball'?47:66,(rev?2*d:d)+'cm');break}
    case 'area':case 'square':case 'side':{
     let w=a,y=type==='square'?a:c,inv=type==='side',s=Math.min(24,111/y);
     ask=inv?'めんせきは '+w*y+'cm²。よこは なんcm？':'めんせきは なんcm²？';ans=inv?w:w*y;guide='1cm²の マスが たてと よこに いくつ ならぶかな？';why=inv?w*y+'÷'+y+'＝'+w+'cm':w+'×'+y+'＝'+w*y+'cm²';act='1cm²に わける';
@@ -1792,7 +2030,7 @@ const study11=(()=>{
     else{ask=labels[j]+(grade===8?'の きおんは なんど？':'は なんこ？');ans=ns[j];why=labels[j]+'は '+ans+unit+'。'}
     guide=type==='table'?'いろの したに ある かずを よもう。':'たての 1めもりは '+factor+unit+'。よこに たどって よもう。';act='よみかたを みる';
     draw=h=>type==='table'?many(4,t=>box(20+70*t,40,70,40,h&&j===t?gold:blue,0)+box(20+70*t,80,70,40,'white',0)+txt(55+70*t,66,labels[t])+txt(55+70*t,107,ns[t])):
-      many(7,t=>line(34,127-t*17,298,127-t*17,'#afc8ca',1)+txt(19,132-t*17,t*factor,12))+many(4,t=>{let x=68+t*65,y=127-vals[t]*17;return txt(x,149,labels[t],13)+(grade===8?(t?line(x-65,127-vals[t-1]*17,x,y,teal,3):'')+dot(x,y,5,gold):box(x-15,y,30,127-y,[pink,blue,gold,'#78c79e'][t],1))+(h?txt(x,y-8,ns[t],14):'')});
+      txt(19,14,unit,11)+many(7,t=>line(34,127-t*17,298,127-t*17,'#afc8ca',1)+txt(19,132-t*17,t*factor,12))+many(4,t=>{let x=68+t*65,y=127-vals[t]*17;return txt(x,149,labels[t],13)+(grade===8?(t?line(x-65,127-vals[t-1]*17,x,y,teal,3):'')+dot(x,y,5,gold):box(x-15,y,30,127-y,[pink,blue,gold,'#78c79e'][t],1))+(h?txt(x,y-8,ns[t],14):'')});
    }
   }
   if(!opts){let delta=ans>100?10:1;opts=[ans,...mix([-2,-1,1,2,3,4].map(z=>ans+delta*z).filter(z=>z>=0)).slice(0,3)]}
@@ -1804,7 +2042,7 @@ const study11=(()=>{
   if(grade!==11){
    let list=courses[grade],pool=list.map(row=>row[1].split(' '));
    let types=c===list.length?mix(pool.map(v=>mix(v.slice())[0]).concat(mix(pool.flat()).slice(0,10-list.length))):seq(10,i=>pool[c][i%pool[c].length]);
-   run={c,qs:types.map(extra),i:0,marks:[],shown:false,wrong:false,done:false};page();return
+   run={c,qs:types.map((v,j)=>grade===6&&c===list.length&&(v==='mirror'||v==='turn')?symmetry(v==='turn'?5:4):extra(v,j)),i:0,marks:[],shown:false,wrong:false,done:false};page();return
   }
   let keys=c===6?mix(groups.flat().slice()).slice(0,10):seq(10,i=>groups[c][i%groups[c].length]);
   run={c,qs:keys.map(make),i:0,marks:[],shown:false,wrong:false,done:false};
@@ -1817,7 +2055,24 @@ const study11=(()=>{
  'まんなかの くろい てんを ちゅうしんに、あかい てんを はんかいてんすると？':'{真|ま}ん{中|なか}の{黒|くろ}い{点|てん}を{中心|ちゅうしん}に、{赤|あか}い{点|てん}を{半回転|はんかいてん}すると？',
  'たいおうする てんを みる':'{対応|たいおう}する{点|てん}を{見|み}る'
  };
- const practiceRuby=value=>brRuby(practiceText[value]||annotate(String(value)));
+ const fracRx=/(\d+(?:×\d+)?)\/(\d+(?:×\d+)?)/g;
+ const fractionHTML=text=>text.replace(fracRx,(_,n,d)=>'<span class="sFrac" aria-label="'+d+'ぶんの'+n+'"><span>'+n+'</span><span>'+d+'</span></span>');
+ const speakStudy=t=>speak(plain(t.replaceAll("<br>","。")).replace(fracRx,'$2ぶんの$1').replaceAll('×',' かける ').replaceAll('÷',' わる '));
+ function equation(v,x,y,w,size){
+  const tokens=v.replace(/\((\d+×\d+)\) \/ \((\d+×\d+)\)/g,'$1/$2').split(/\s+/);
+  const parts=tokens.map(t=>t.split('/')), widths=parts.map(t=>Math.max(...t.map(k=>k.length))*.7+.55);
+  const units=widths.reduce((u,v)=>u+v,0),font=Math.min(size,w/units);
+  let left=x-units*font/2;
+  return parts.map(([n,d],j)=>{
+   const width=widths[j]*font,mid=left+width/2;
+   left+=width;
+   return d?txt(mid,y-font*.22,n,font)+line(mid-width/2+2,y,mid+width/2-2,y,navy,1.8)+txt(mid,y+font*.94,d,font):txt(mid,y+font*.34,n,font);
+  }).join('')
+ }
+ function fractionBoard(calc,step,h){
+  return equation(calc,160,h?39:80,292,25)+(h?box(10,80,300,74,'#dcf3ed',10)+(step.includes('/')?equation(step,160,117,282,21):txt(160,122,step,16,teal)):'');
+ }
+ const practiceRuby=value=>fractionHTML(String(value).split('<br>').map(v=>brRuby(practiceText[v]||(v.includes('{')?v:annotate(v)))).join('<br>'));
  function show(app){
   const put=s=>{app.innerHTML='<section id="s11">'+s+'</section>';rubyView(app.querySelector('#s11'));resize()};
   const on=(id,f)=>{document.getElementById('s11'+id).onclick=f};
@@ -1840,13 +2095,14 @@ const study11=(()=>{
    on('Again',()=>begin(s.c));on('Back',menu);return
   }
   let train=q.k===1,count=s.count||0,tracking=train&&s.shown&&count<q.ans&&!s.done;
-  let wait=(guided&&!s.shown)||tracking;
+  let wait=(guided&&!s.shown)||tracking||!!q.task;
   let guide=['あおと きいろを あわせよう。1れつに 10こ ならぶよ。','はしの でんしゃを 1ばんめに しよう。','いっぱいの れつは 10こ。10ずつ かぞえよう。','ふえる ときは たしざん。','へる ときは ひきざん。','ひだりの はしを そろえて、みぎの はしを みよう。','おなじ おおきさの マスを くらべよう。','おなじ いれものなら、たかい ほうが おおいよ。','ながい はりが 12なら、ちょうど なんじかな？','ながい はりは 12から ひとめもりで 1ぷん。すうじ 1つぶんで 5ふん。','かどから かどまでが 1ぽんだよ。','しかく 1つが さんかく 2つに なるよ。','やじるしの さきが まえだよ。','しらべたい どうぶつの れつを みよう。','ひだりから じゅんに まるを くらべよう。'][q.k];
   if(q.guide)guide=q.guide;
   if(train)guide=tracking?(s.note|| (count?'つぎの でんしゃを タッチしよう。':'やじるしの したの でんしゃを タッチしよう。')):'きいろの でんしゃは なんばんめかな？';
   let tip=s.done?'せいかい！　'+q.why:s.wrong?'もう いちど。'+guide:s.shown?guide:'';
   put('<div class="sh">'+back+'<b>'+(guided?brRuby('{学|まな}ぶ'):'やってみよう')+'　'+(i+1)+' / 10</b></div><progress value="'+(i+(s.done?1:0))+'" max="10"></progress><h3>'+practiceRuby(q.ask)+'</h3><svg viewBox="0 0 320 160" aria-label="もんだいの ず">'+q.draw(s.shown||s.done,s.done?q.ans:count)+'</svg><div class="sh">'+(s.done?'':button('Help',s.shown?brRuby('{元|もと}の{図|ず}'):(guided?'▶ ':'ヒント ・ ')+practiceRuby(q.act),wait?'go':''))+button('Read',brRuby('{読|よ}む'))+'</div>'+(tip?'<div class="st" role="status">'+practiceRuby(tip)+'</div>':'')+(s.done?button('Next',brRuby(i===9?'{結果|けっか}を{見|み}る':'{次|つぎ}へ →'),'wide go'):wait?'':'<div class="sg">'+q.opts.map((v,j)=>button('a'+j,practiceRuby(v))).join('')+'</div>'));
-  on('Back',menu);on('Read',()=>speak(plain(q.ask+'。'+tip)));
+  on('Back',menu);on('Read',()=>speakStudy(q.ask+'。'+tip));
+  if(q.task&&s.done){const grid=app.querySelector('#s11 svg');grid.setAttribute('viewBox','0 0 320 240');grid.style.maxHeight='340px';resize()}
   if(s.done){on('Next',()=>{s.count=0;s.note='';s.i++;s.wrong=s.done=s.shown=false;page()});return}
   if(tracking){
    app.querySelectorAll('[data-car]').forEach(car=>{car.style.cursor='pointer';car.onclick=()=>{
@@ -1854,10 +2110,33 @@ const study11=(()=>{
     s.note='';s.count=count+1;show(app);speak(s.count+'ばんめ。')
    }});
   }
-  on('Help',()=>{s.count=0;s.note='';s.shown=!s.shown;show(app);if(s.shown)speak(train?'やじるしの したの でんしゃを タッチしよう。':guide)});
+  on('Help',()=>{s.count=0;s.note='';s.shown=!s.shown;show(app);if(s.shown)speakStudy(train?'やじるしの したの でんしゃを タッチしよう。':guide)});
+  if(q.task){
+   const t=q.task,needed=t.targets.length;
+   let svg=app.querySelector('#s11 svg');
+   svg.setAttribute('viewBox','0 0 320 240');svg.style.maxHeight='340px';svg.style.touchAction='manipulation';
+   const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+   const full=t.points.length===needed;
+   svg.insertAdjacentHTML('afterend','<div class="sh">'+button('Undo',brRuby('{戻|もど}す'))+'<b>'+brRuby(t.error?'{位置|いち}を{見直|みなお}そう':full?'{確認|かくにん}しよう':needed===3?'ABC'[t.points.length]+'′ をタップ':(t.points.length+1)+'{点目|てんめ}')+'</b>'+button('Check',brRuby('{答|こた}え{合|あ}わせ'),'go')+'</div>');
+   on('Undo',()=>{t.points.pop();t.error=false;show(app)});
+   document.getElementById('s11Undo').disabled=!t.points.length;
+   document.getElementById('s11Check').disabled=!full;
+   svg.querySelectorAll('[data-node]').forEach(el=>el.onclick=()=>{
+    let p=el.dataset.node.split(',').map(Number);
+    if(full){if(t.error)t.points=[];else t.points.pop()}
+    if(!t.points.some(v=>same(v,p)))t.points.push(p);
+    t.error=false;show(app)
+   });
+   on('Check',()=>{
+    if(!full)return;
+    const ok=t.targets.every((v,j)=>needed===2?t.points.some(p=>same(p,v)):same(t.points[j],v));
+    if(ok){t.solved=s.done=true;s.marks.push(!s.wrong)}else{t.error=s.wrong=s.shown=true}
+    show(app);speakStudy(ok?'せいかい！'+q.why:guide)
+   });resize();return
+  }
   if(!wait)q.opts.forEach((v,j)=>on('a'+j,()=>{
    if(s.done)return; if(train&&v!==q.ans){s.count=0;s.note=''}if(v===q.ans){s.done=true;s.marks.push(!s.wrong)}else{s.shown=s.wrong=true}
-   show(app);speak(s.done?'せいかい！ '+q.why:'もう いちど。'+guide)
+   show(app);speakStudy(s.done?'せいかい！ '+q.why:'もう いちど。'+guide)
   }))
  }
  return {show,reset:()=>{run=null;grade=0}};
@@ -2867,6 +3146,10 @@ document.addEventListener('click',e=>{
     frontend = frontend.replace(
         '<button class="mode" data-mode="review"><strong>苦手克服</strong><span>間違えた問題をもう一度</span></button>',
         '<button class="mode" id="examStudy" data-nav="study11"><strong><ruby>検定<rt>けんてい</rt></ruby>を<ruby>学<rt>まな</rt></ruby>ぶ</strong><span>11〜6<ruby>級<rt>きゅう</rt></ruby>・れんしゅう</span></button>', 1)
+    # Retain the original rotation and hit areas of the counting exercise.
+    lab_start = frontend.index("  if(p.part==='faces'){for(const o of visible)")
+    lab_end = frontend.index(" }else if(f==='solid_print'){",lab_start)
+    frontend = frontend[:lab_start] + '  const labVisibleEdge=e=>visible.some(o=>o.v.includes(e[0])&&o.v.includes(e[1]));\n  for(const o of visible){\n   const selected=p.part===\'faces\'&&s.marks.includes(o.i);\n   const shade=selected?\'#ffdd85\':[\'#78b4d6\',\'#9bdaef\',\'#528eaf\',\'#d3f0ef\',\'#5d9ec6\',\'#70afcf\'][o.i];\n   html+=poly(o.v.map(i=>pts[i]),selected?\'hint-area\':\'shape\',(p.part===\'faces\'?\'data-lab-mark="\'+o.i+\'" \':\'pointer-events="none" \')+\'style="cursor:grab;fill:\'+shade+\';stroke:#23465a;stroke-width:1.5"\');\n  }\n  if(p.part!==\'faces\'){\n   s.edges.forEach((e,i)=>{\n    const marked=p.part===\'edges\'&&s.marks.includes(i),back=!labVisibleEdge(e);\n    html+=ln(pts[e[0]],pts[e[1]],\'edge\',\'pointer-events="none" style="stroke:\'+(marked?\'#bf510b\':back?\'#46667a\':\'#193d52\')+\';stroke-width:\'+(marked?4:back?1.6:2)+\';stroke-dasharray:\'+(back?\'5 4\':\'none\')+\'"\');\n   });\n   if(p.part===\'edges\')s.edges.forEach((e,i)=>{html+=ln(pts[e[0]],pts[e[1]],\'\',`stroke="transparent" stroke-width="18" data-lab-mark="${i}"`)});\n   else pts.forEach((a,i)=>{html+=dot(a[0],a[1],i)});\n  }\n' + frontend[lab_end:]
     frontend = frontend.replace("</head>", STUDY11_CSS + "</head>", 1)
     frontend = frontend.replace("function navigate(v){", STUDY11_JS + "\nfunction navigate(v){if(v==='study11')study11.reset();", 1)
     frontend = frontend.replace("else if(view==='exam'){renderExamMenu(app)}", "else if(view==='study11'){study11.show(app)}else if(view==='exam'){renderExamMenu(app)}", 1)
