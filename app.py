@@ -1319,7 +1319,10 @@ GEOMETRY_PREVIEW_JS = r"""<style>.cm-preview-banner{position:sticky;top:0;z-inde
  let args=null,startedFor=null;
  const ruby=s=>String(s).replace(/\{([^|{}]+)\|([^{}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>');
  const banner=document.createElement('div');banner.className='cm-preview-banner';banner.setAttribute('role','status');
- banner.innerHTML=ruby('{確認|かくにん}モード：この{問題|もんだい}は{記録|きろく}されません');document.body.prepend(banner);
+ banner.innerHTML=ruby('{確認|かくにん}モード：この{問題|もんだい}は{記録|きろく}されません');document.body.prepend(banner); window.addEventListener('message',e=>{if(e.source!==parent||e.data?.type!=='streamlit:render')return;const p=e.data.args?.preview_question;if(!p||!p.review_unit||document.getElementById('cmPreviewReview'))return;
+  const u=(typeof g3test!=='undefined')&&g3test.units.find(x=>x.id===p.review_unit);if(!u)return;
+  const wrap=document.createElement('div');wrap.id='cmPreviewReview';wrap.className='cm-review';wrap.innerHTML='<button type="button" class="cm-review-open">📘 '+ruby('テストで{復習|ふくしゅう}：')+g3R(u.grade)+'「'+g3R(u.title)+'」</button><div class="cm-review-panel" hidden></div>';banner.after(wrap);
+  const panel=wrap.querySelector('.cm-review-panel'),btn=wrap.querySelector('button');btn.onclick=()=>{panel.hidden=false;btn.hidden=true;g3test.embed(panel,u.id,()=>{panel.hidden=true;panel.innerHTML='';btn.hidden=false;resize()});resize()}});
  cmGraduationInterrupt=typeof cmGraduationInterrupt==='function'?function(){return false}:undefined;
  const baseRender=render;
  function panel(text,retry){const app=document.getElementById('app');if(!app)return;
@@ -3157,6 +3160,7 @@ document.addEventListener('click',e=>{
     frontend = frontend.replace("function navigate(v){", STUDY11_JS + "\nfunction navigate(v){if(v==='study11')study11.reset();", 1)
     frontend = frontend.replace("else if(view==='exam'){renderExamMenu(app)}", "else if(view==='study11'){study11.show(app)}else if(view==='exam'){renderExamMenu(app)}", 1)
     frontend = _g3_frontend(frontend)
+    frontend = _review_frontend(frontend)
     # 問題と表示側の版をそろえ、古い iframe やブラウザキャッシュと区別する。
     digest=hashlib.sha256((content_version+'\n'+frontend).encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
@@ -4412,6 +4416,12 @@ def cm_process_sync(event,session,config,request=requests.request):
         learning = result['learning']
         learning.update(stamp_ack=[], ack=saved.get('acked', []), conflicts=saved.get('conflicts', []),
                         status='conflict' if saved.get('conflicts') else 'synced')
+        stage='review_marks'
+        if event.get('review_marks'):
+            try:
+                learning['review_ack'] = cm_review_save(config, profile, event.get('review_marks'), request)
+            except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+                gx_record('learning_sync', 'error', stage=stage, error_type=type(exc).__name__)
         stage='confirm_stamp'
         stamp_failed = False
         for attempt_id in event.get('completed_attempt_ids', [])[:5]:
@@ -6894,6 +6904,57 @@ const g3test=(()=>{
    const n=p.max/p.minor;for(let i=0;i<n;i++){const t=ang(i*p.minor)*Math.PI/180,big=(i*p.minor)%p.major===0;h+=`<line x1="${cx+(r-(big?16:8))*Math.cos(t)}" y1="${cy+(r-(big?16:8))*Math.sin(t)}" x2="${cx+r*Math.cos(t)}" y2="${cy+r*Math.sin(t)}" stroke="#24443d" stroke-width="${big?2.5:1}"/>`;if(big)h+=`<text x="${cx+(r-30)*Math.cos(t)}" y="${cy+(r-30)*Math.sin(t)+4}" font-size="11" text-anchor="middle" fill="#24443d">${p.labels?p.labels[(i*p.minor)/p.major]:i*p.minor}</text>`}
    h+=`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-r+10}" stroke="#b3331e" stroke-width="3"><animateTransform attributeName="transform" type="rotate" from="0 ${cx} ${cy}" to="${p.value/p.max*360} ${cx} ${cy}" dur="1.6s" begin="${D.toFixed(2)}s" fill="freeze"/></line>`+C(cx,cy,5,{nod:1,fill:'#24443d'});
    return svg(240,240,h)+(p.note?`<p class="g3cap">${R(p.note)}</p>`:'')},
+  grid(p){const c=Math.min(30,300/Math.max(p.w,1),200/Math.max(p.h,1)),W=p.w*c+60,H=p.h*c+60;let h='';
+   for(let i=0;i<p.h;i++){for(let j=0;j<p.w;j++){const cut=p.cut&&j>=p.w-p.cut[0]&&i<p.cut[1];h+=`<rect x="${30+j*c}" y="${20+i*c}" width="${c}" height="${c}" fill="${cut?'#ffffff':(p.split!=null&&j>=p.split?COL[1]:COL[0])}" stroke="#5b8f82" stroke-width="1" class="a" ${d(.02)}/>`}D+=.04}
+   if(p.split!=null)h+=L(30+p.split*c,14,30+p.split*c,26+p.h*c,{col:'#b3331e',dash:1,w:3});
+   if(p.lw!==false){h+=T(30+p.w*c/2,H-14,(p.wl||p.w+'cm'),{f:14})+T(16,20+p.h*c/2,(p.hl||p.h+'cm'),{f:14})}
+   return svg(W,H,h)},
+  shape(p){const s=Math.min(26,230/Math.max(p.b+(p.off||0),p.top||0,1),130/p.h),ox=30,base=20+p.h*s+10;let pts,h='';
+   const X=v=>ox+v*s,Y=v=>base-v*s;
+   if(p.kind==='tri')pts=[[0,0],[p.b,0],[p.off,p.h]];
+   else if(p.kind==='para')pts=[[0,0],[p.b,0],[p.b+p.off,p.h],[p.off,p.h]];
+   else if(p.kind==='trap')pts=[[0,0],[p.b,0],[p.off+p.top,p.h],[p.off,p.h]];
+   else if(p.kind==='rhombus')pts=[[p.b/2,0],[p.b,p.h/2],[p.b/2,p.h],[0,p.h/2]];
+   const W=X(Math.max(...pts.map(q=>q[0])))+40;
+   h+=`<polygon points="${pts.map(q=>X(q[0])+','+Y(q[1])).join(' ')}" fill="#dff0fa" stroke="#24584d" stroke-width="3" class="a" ${d(.4)}/>`;
+   if(p.kind==='rhombus'){h+=L(X(p.b/2),Y(0),X(p.b/2),Y(p.h),{col:'#b3331e',dash:1})+L(X(0),Y(p.h/2),X(p.b),Y(p.h/2),{col:'#2e7d6b',dash:1});h+=T(X(p.b/2)+18,Y(p.h*.75),p.h+'cm',{col:'#b3331e',f:13})+T(X(p.b*.25),Y(p.h/2)-6,p.b+'cm',{col:'#2e7d6b',f:13})}
+   else{const hx=p.kind==='tri'?p.off:p.off;h+=L(X(hx),Y(0),X(hx),Y(p.h),{col:'#b3331e',dash:1,w:3});h+=`<rect x="${X(hx)}" y="${Y(0)-10}" width="10" height="10" fill="none" stroke="#b3331e" class="a" ${d(.1)}/>`;
+    h+=T(X(hx)+(hx>p.b/2?-22:24),Y(p.h/2)+5,p.h+'cm',{col:'#b3331e',f:13})+T(X(p.b/2),Y(0)+20,p.b+'cm',{f:13});if(p.kind==='trap')h+=T(X(p.off+p.top/2),Y(p.h)-8,p.top+'cm',{f:13})}
+   if(p.double&&p.kind==='tri'){h+=`<polygon points="${X(p.b)},${Y(0)} ${X(p.b+p.off)},${Y(p.h)} ${X(p.off)},${Y(p.h)}" fill="#ffc68a" fill-opacity=".55" stroke="#c07a2a" stroke-width="2" stroke-dasharray="5 4" class="a" ${d(.5)}/>`}
+   return svg(Math.max(W,p.double?X(p.b+p.off)+40:0,260),base+30,h)},
+  box(p){const s=Math.min(24,150/Math.max(p.a,p.b,p.c)),a=p.a*s,b=p.b*s*.55,c=p.c*s,ox=54,oy=30+b;let h='';
+   const F=`${ox},${oy+c} ${ox+a},${oy+c} ${ox+a},${oy} ${ox},${oy}`,T2=`${ox},${oy} ${ox+a},${oy} ${ox+a+b},${oy-b} ${ox+b},${oy-b}`,R2=`${ox+a},${oy} ${ox+a+b},${oy-b} ${ox+a+b},${oy+c-b} ${ox+a},${oy+c}`;
+   h+=`<polygon points="${F}" fill="#a8d4f5" stroke="#24584d" stroke-width="2" class="a" ${d(.3)}/><polygon points="${T2}" fill="#cfe8fb" stroke="#24584d" stroke-width="2" class="a" ${d(.3)}/><polygon points="${R2}" fill="#8fc2ea" stroke="#24584d" stroke-width="2" class="a" ${d(.3)}/>`;
+   if(p.layers){for(let k=1;k<p.c;k++)h+=L(ox,oy+c-k*s,ox+a,oy+c-k*s,{col:'#ffffff',w:1.5,s:.15})}
+   h+=T(ox+a/2,oy+c+20,p.a+'cm',{f:13})+T(ox+a+b/2+16,oy+c-b/2+14,p.b+'cm',{f:13})+T(ox-16,oy+c/2,p.c+'cm',{f:13,a:'end'});
+   return svg(ox+a+b+50,oy+c+30,h)},
+  poly(p){const n=p.n,cx=110,cy=105,r=80;const P=[...Array(n)].map((_,i)=>[cx+r*Math.sin(i*2*Math.PI/n),cy-r*Math.cos(i*2*Math.PI/n)]);let h=`<polygon points="${P.map(q=>q.join(',')).join(' ')}" fill="#eaf6fb" stroke="#24584d" stroke-width="3" class="a" ${d(.3)}/>`;
+   if(p.split){for(let i=2;i<n-1;i++)h+=L(P[0][0],P[0][1],P[i][0],P[i][1],{col:'#b3331e',w:2.5,s:.35});for(let i=1;i<n-1;i++){const g=[P[0],P[i],P[i+1]];h+=T((g[0][0]+g[1][0]+g[2][0])/3,(g[0][1]+g[1][1]+g[2][1])/3+5,i,{col:'#b3331e',f:14,s:.15})}}
+   if(p.center){for(let i=0;i<n;i++)h+=L(cx,cy,P[i][0],P[i][1],{col:'#2e7d6b',w:2,s:.12});h+=`<path d="M${cx} ${cy} L${P[0][0]} ${P[0][1]} A20 20 0 0 1 ${cx+20*Math.sin(2*Math.PI/n)} ${cy-20*Math.cos(2*Math.PI/n)}" fill="none"/>`}
+   return svg(220,200,h)},
+  protractor(p){const cx=170,cy=150,r=120;let h=`<path d="M${cx-r} ${cy} A${r} ${r} 0 0 1 ${cx+r} ${cy}Z" fill="#fffdf5" stroke="#24584d" stroke-width="2"/>`;
+   for(let a=0;a<=180;a+=10){const t=a*Math.PI/180;h+=`<line x1="${cx+(r-(a%30?8:14))*Math.cos(t)}" y1="${cy-(r-(a%30?8:14))*Math.sin(t)}" x2="${cx+r*Math.cos(t)}" y2="${cy-r*Math.sin(t)}" stroke="#24443d"/>`;if(a%30===0)h+=`<text x="${cx+(r-26)*Math.cos(t)}" y="${cy-(r-26)*Math.sin(t)+4}" font-size="11" text-anchor="middle" fill="#24443d">${a}</text>`}
+   const t=p.value*Math.PI/180;h+=L(cx,cy,cx+r+12,cy,{col:'#2e7d6b',w:4,s:.2});
+   h+=`<path d="M${cx+34} ${cy} A34 34 0 ${p.value>180?1:0} 0 ${cx+34*Math.cos(t)} ${cy-34*Math.sin(t)}" fill="none" stroke="#b3331e" stroke-width="3" pathLength="1" class="draw" ${d(.6)}/>`;
+   h+=L(cx,cy,cx+(r+12)*Math.cos(t),cy-(r+12)*Math.sin(t),{col:'#b3331e',w:4,s:.4});if(p.show)h+=T(cx+52*Math.cos(t/2),cy-52*Math.sin(t/2)+5,p.value+'°',{col:'#b3331e',f:15});
+   return svg(340,170,h)},
+  sym(p){const pts=p.pts,s=22,ox=170;let h=L(ox,10,ox,190,{col:'#b3331e',dash:1,w:2,s:.2});
+   const half=`${pts.map(q=>(ox-q[0]*s)+','+(10+q[1]*s)).join(' ')}`;h+=`<polyline points="${half}" fill="none" stroke="#24584d" stroke-width="3" class="a" ${d(.4)}/>`;
+   const mir=`${pts.map(q=>(ox+q[0]*s)+','+(10+q[1]*s)).join(' ')}`;h+=`<polyline points="${mir}" fill="none" stroke="#2e7d6b" stroke-width="3" stroke-dasharray="6 4" class="draw" pathLength="1" ${d(.8)}/>`;
+   if(p.mark!=null){const q=pts[p.mark];h+=L(ox-q[0]*s,10+q[1]*s,ox+q[0]*s,10+q[1]*s,{col:'#c07a2a',w:2,dash:1,s:.3})+T(ox-q[0]*s/2,6+q[1]*s,q[0]+'cm',{f:12,col:'#c07a2a'})+T(ox+q[0]*s/2,6+q[1]*s,'?',{f:13,col:'#c07a2a'})}
+   return svg(340,200,h)},
+  table(p){return `<table class="g3tbl">${p.rows.map((r,i)=>`<tr>${r.map((c,j)=>`<${j?'td':'th'} class="${j?'a':''} ${p.hl&&p.hl.includes(j)?'hl':''}" style="--d:${((D+=.12)-.12).toFixed(2)}s">${R(c)}</${j?'td':'th'}>`).join('')}</tr>`).join('')}</table>`},
+  graph(p){const W=320,H=210,ox=36,oy=180,xs=p.pts.map(q=>q[0]),ys=p.pts.map(q=>q[1]),mx=p.xmax||Math.max(...xs),my=p.ymax||Math.max(...ys),X=v=>ox+v/mx*(W-60),Y=v=>oy-v/my*(H-40);
+   let h=L(ox,oy,W-10,oy,{nod:1,w:2})+L(ox,oy,ox,14,{nod:1,w:2});for(let v=0;v<=mx;v+=p.xs||1)h+=`<text x="${X(v)}" y="${oy+16}" font-size="11" text-anchor="middle" fill="#24443d">${v}</text>`;for(let v=0;v<=my;v+=p.ys||1)h+=`<text x="${ox-6}" y="${Y(v)+4}" font-size="11" text-anchor="end" fill="#24443d">${v}</text>`;
+   p.pts.forEach(q=>h+=`<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="5" fill="#b3331e" class="a" ${d(.2)}/>`);
+   if(p.line)h+=`<polyline points="${p.pts.map(q=>X(q[0])+','+Y(q[1])).join(' ')}" fill="none" stroke="#2e7d6b" stroke-width="3" pathLength="1" class="draw" ${d(.8)}/>`;
+   return svg(W,H,h)},
+  dotplot(p){const W=330,mn=Math.min(...p.vals),mx=Math.max(...p.vals),X=v=>30+(v-mn)/(mx-mn||1)*(W-60);let h=L(20,150,W-20,150,{nod:1,w:2});const cnt={};
+   for(let v=mn;v<=mx;v++)h+=`<text x="${X(v)}" y="168" font-size="12" text-anchor="middle" fill="#24443d">${v}</text>`;
+   p.vals.forEach(v=>{cnt[v]=(cnt[v]||0)+1;h+=`<circle cx="${X(v)}" cy="${150-cnt[v]*16}" r="6" fill="${p.hl!=null&&v===p.hl?'#b3331e':'#2e7d6b'}" class="a" ${d(.1)}/>`});
+   return svg(W,176,h)},
+  bars(p){const W=320;let h='';p.list.forEach(([num,den],i)=>{const w=(W-40)/den;for(let k=0;k<den;k++)h+=`<rect x="${20+k*w}" y="${14+i*56}" width="${w}" height="34" fill="${k<num?COL[i%COL.length]:'#fff'}" stroke="#24584d" stroke-width="2" class="a" ${d(k<num?.12:.02)}/>`;D+=.3});
+   return svg(W,p.list.length*56+10,h)},
  };
  let g3timers=[];
  function g3clear(){g3timers.forEach(clearTimeout);g3timers=[]}
@@ -6903,10 +6964,12 @@ const g3test=(()=>{
  function scene(sc,start=0){D=start;if(!sc)return '';const f=S[sc.type];if(!f)return '';const body=f(sc),cap=[sc.label,sc.d].filter(Boolean).map(x=>`<p class="g3cap a" ${d(.3)}>${R(x)}</p>`).join('');return `<div class="g3fig">${body}${cap}</div>`}
  // ---------- 画面 ----------
  function head(app,title,back){app.innerHTML=`<section class="g3"><div class="g3top"><button type="button" class="g3back">${back==='list'?'← テスト一覧':'← TOPへ'}</button><span class="g3badge">${R('{試験|しけん}{運用|うんよう}')}</span></div><h2>${R(title)}</h2><div id="g3body"></div></section>`;
-  app.querySelector('.g3back').onclick=()=>{if(back==='list'){st={view:'list'};show(app)}else navigate('home')};return app.querySelector('#g3body')}
- function list(app){const b=head(app,'テスト','home');
-  b.innerHTML=`<p class="g3lead">${R('{小|しょう}3の{単元|たんげん}ごとに、{説明|せつめい}を{見|み}てから{問題|もんだい}をとこう。{試験的|しけんてき}な{教材|きょうざい}なので、{記録|きろく}はこの{端末|たんまつ}だけに{残|のこ}ります。')}</p><div class="g3units">${U.map((u,i)=>{const r=store[u.id];return `<button type="button" class="g3unit" data-u="${i}"><b>${R(u.title)}</b><span>${R(u.sub)}</span>${r?`<em>${R('{前回|ぜんかい}')} ${r.last}/${r.n}</em>`:''}</button>`}).join('')}</div>`;
-  b.querySelectorAll('[data-u]').forEach(x=>x.onclick=()=>{st={view:'learn',u:+x.dataset.u,step:0};show(app)})}
+  app.querySelector('.g3back').onclick=()=>{if(st.embed){const f=embedClose;st={view:'list'};embedClose=null;if(f)f();return}if(back==='list'){st={view:'list',grade:U[st.u]?.grade};show(app)}else navigate('home')};if(st.embed)app.querySelector('.g3back').textContent='× 復習をとじる';return app.querySelector('#g3body')}
+ function list(app){const b=head(app,'テスト','home');const grades=[...new Set(U.map(u=>u.grade))];const g=grades.includes(st.grade)?st.grade:(grades.includes(store._grade)?store._grade:grades[0]);
+  const GR={'小3':'{小|しょう}3','小4':'{小|しょう}4','小5':'{小|しょう}5','小6':'{小|しょう}6'};
+  b.innerHTML=`<p class="g3lead">${R('{学年|がくねん}をえらんで、{単元|たんげん}ごとに{説明|せつめい}を{見|み}てから{問題|もんだい}をとこう。{試験的|しけんてき}な{教材|きょうざい}なので、{記録|きろく}はこの{端末|たんまつ}だけに{残|のこ}ります。')}</p><div class="g3grades">${grades.map(x=>`<button type="button" data-g="${x}" class="${x===g?'on':''}">${R(GR[x]||x)}</button>`).join('')}</div><div class="g3units">${U.map((u,i)=>u.grade!==g?'':(()=>{const r=store[u.id];return `<button type="button" class="g3unit" data-u="${i}"><b>${R(u.title)}</b><span>${R(u.sub)}</span>${r?`<em>${R('{前回|ぜんかい}')} ${r.last}/${r.n}</em>`:''}</button>`})()).join('')}</div>`;
+  b.querySelectorAll('[data-g]').forEach(x=>x.onclick=()=>{st.grade=x.dataset.g;store._grade=x.dataset.g;save();show(app)});
+  b.querySelectorAll('[data-u]').forEach(x=>x.onclick=()=>{st={view:'learn',u:+x.dataset.u,step:0,grade:g};show(app)})}
  function learn(app){const u=U[st.u],b=head(app,u.title,'list'),s=u.lesson[st.step];
   b.innerHTML=`<div class="g3tabs"><button class="on">${R('まなぶ')}</button><button type="button" id="g3toQ">${R('{問題|もんだい}')}</button></div><div class="g3card"><div class="g3step">${R('まなぶ')} ${st.step+1} / ${u.lesson.length}</div><p class="g3text">${R(s.text)}</p>${scene(s.scene)}<div class="g3btns"><button type="button" id="g3prev" ${st.step?'':'disabled'}>◀ もどる</button><button type="button" id="g3again">${R('もう{一度|いちど}うごかす')}</button><button type="button" id="g3say">🔊 ${R('{聞|き}く')}</button><button type="button" class="primary" id="g3next">${st.step<u.lesson.length-1?'つぎへ ▶':R('{問題|もんだい}へ ▶')}</button></div></div>`;
   b.querySelector('#g3prev').onclick=()=>{st.step--;show(app)};b.querySelector('#g3again').onclick=()=>show(app,1);b.querySelector('#g3say').onclick=()=>say(s.text);
@@ -6914,12 +6977,12 @@ const g3test=(()=>{
  function startQ(app){const u=U[st.u];const groups={};for(const q of u.problems)(groups[q.kind]=groups[q.kind]||[]).push(q);
   const kinds=Object.keys(groups);let picked=[];for(const k of kinds)picked.push(shuffle(groups[k])[0]);const rest=shuffle(u.problems.filter(q=>!picked.includes(q)));
   picked=picked.concat(rest).slice(0,Math.min(6,u.problems.length));picked.sort((a,b)=>a.level-b.level);
-  for(const q of picked)if(q.choices)q.choicesOrder=q.fixedOrder?q.choices.map((_,i)=>i):shuffle(q.choices.map((_,i)=>i));st={view:'q',u:st.u,qs:picked,i:0,score:0,done:false,ex:0};show(app)}
+  for(const q of picked)if(q.choices)q.choicesOrder=q.fixedOrder?q.choices.map((_,i)=>i):shuffle(q.choices.map((_,i)=>i));st={view:'q',u:st.u,qs:picked,i:0,score:0,done:false,ex:0,embed:st.embed};show(app)}
  function norm(v){return String(v??'').normalize('NFKC').replace(/\s/g,'')}
  function question(app){const u=U[st.u],q=st.qs[st.i],b=head(app,u.title,'list');
   const fields=q.choices?`<div class="g3choices">${q.choicesOrder.map(c=>`<button type="button" data-c="${c}">${R(q.choices[c])}</button>`).join('')}</div>`:`<div class="g3fields">${q.fields.map((f,k)=>`<label>${f.pre?`<span>${R(f.pre)}</span>`:''}<input inputmode="${f.text?'text':'decimal'}" data-f="${k}" autocomplete="off" maxlength="9">${f.unit?`<span>${R(f.unit)}</span>`:''}</label>`).join('')}</div>`;
   b.innerHTML=`<div class="g3tabs"><button type="button" id="g3toL">${R('まなぶ')}</button><button class="on">${R('{問題|もんだい}')}</button></div><div class="g3card"><div class="g3step">${R('{問題|もんだい}')} ${st.i+1} / ${st.qs.length}</div><p class="g3text g3q">${R(q.q)}</p>${scene(q.fig)}${fields}<div class="g3btns"><button type="button" id="g3say">🔊 ${R('{聞|き}く')}</button><button type="button" class="primary" id="g3check" disabled>${R('{答|こた}え{合|あ}わせ')}</button></div><div id="g3fb"></div></div>`;
-  b.querySelector('#g3toL').onclick=()=>{st={view:'learn',u:st.u,step:0};show(app)};b.querySelector('#g3say').onclick=()=>say(q.q);
+  b.querySelector('#g3toL').onclick=()=>{st={view:'learn',u:st.u,step:0,embed:st.embed};show(app)};b.querySelector('#g3say').onclick=()=>say(q.q);
   let pick=null;const chk=b.querySelector('#g3check');
   b.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{if(st.done)return;pick=+x.dataset.c;b.querySelectorAll('[data-c]').forEach(y=>y.classList.toggle('sel',y===x));chk.disabled=false});
   b.querySelectorAll('[data-f]').forEach(x=>x.oninput=()=>{chk.disabled=[...b.querySelectorAll('[data-f]')].some(y=>!norm(y.value))});
@@ -6947,14 +7010,131 @@ const g3test=(()=>{
   say(q.q)}
  function result(app){const u=U[st.u],b=head(app,u.title,'list');store[u.id]={last:st.score,n:st.qs.length,at:Date.now()};save();
   b.innerHTML=`<div class="g3card g3result"><p class="g3big">${st.score} / ${st.qs.length}</p><p>${R(st.score===st.qs.length?'ぜんぶ{正解|せいかい}！':'まちがえた{問題|もんだい}は、{解説|かいせつ}の{図|ず}をもう{一度|いちど}{見|み}てみよう。')}</p><div class="g3btns"><button type="button" id="g3re">${R('もう{一度|いちど}{問題|もんだい}')}</button><button type="button" id="g3rl">${R('まなぶから')}</button><button type="button" class="primary" id="g3list">${R('テスト{一覧|いちらん}へ')}</button></div></div>`;
-  b.querySelector('#g3re').onclick=()=>startQ(app);b.querySelector('#g3rl').onclick=()=>{st={view:'learn',u:st.u,step:0};show(app)};b.querySelector('#g3list').onclick=()=>{st={view:'list'};show(app)};say(st.score+'問正解')}
+  b.querySelector('#g3re').onclick=()=>startQ(app);b.querySelector('#g3rl').onclick=()=>{st={view:'learn',u:st.u,step:0,embed:st.embed};show(app)};b.querySelector('#g3list').onclick=()=>{if(st.embed){const f=embedClose;st={view:'list'};embedClose=null;if(f)f();return}st={view:'list',grade:u.grade};show(app)};if(st.embed)b.querySelector('#g3list').innerHTML=R('{問題|もんだい}にもどる');say(st.score+'問正解')}
  function show(app){g3clear();try{if(typeof stopVoice==='function')stopVoice()}catch(e){}
   if(st.view==='list')list(app);else if(st.view==='learn')learn(app);else if(st.view==='q')question(app);else result(app);
-  try{window.scrollTo(0,0);if(typeof resize==='function')resize()}catch(e){}}
- return {show,reset(){st={view:'list'}},units:U,_scene:scene};
+  try{if(st.embed){if(typeof resize==='function')resize();setTimeout(()=>g3scroll(app),200)}else{window.scrollTo(0,0);if(typeof resize==='function')resize()}}catch(e){}}
+ let embedClose=null;
+ function embed(el,id,onClose){const i=U.findIndex(u=>u.id===id);if(i<0)return false;embedClose=onClose;st={view:'learn',u:i,step:0,embed:true};show(el);return true}
+ return {show,embed,reset(){st={view:'list'};embedClose=null},units:U,_scene:scene};
 })();
 '''
 G3_EXTRA_RUBY = '''{試験|しけん}
+{終|お}わる
+{近|ちか}づく
+{決|き}まった
+{決|き}まっ
+{万|まん}
+{正|せい}
+{合|あ}った
+{先|さき}
+{半円|はんえん}
+{四角柱|しかくちゅう}
+{対|たい}
+{三億五千万|さんおくごせんまん}
+{二十億四千万|にじゅうおくよんせんまん}
+{七千八百億|ななせんはっぴゃくおく}
+{億|おく}
+{兆|ちょう}
+{約数|やくすう}
+{倍数|ばいすう}
+{公約数|こうやくすう}
+{公倍数|こうばいすう}
+{最小公倍数|さいしょうこうばいすう}
+{最大公約数|さいだいこうやくすう}
+{対称|たいしょう}
+{線対称|せんたいしょう}
+{点対称|てんたいしょう}
+{時速|じそく}
+{分速|ふんそく}
+{秒速|びょうそく}
+{比例|ひれい}
+{反比例|はんぴれい}
+{約分|やくぶん}
+{通分|つうぶん}
+{交|まじ}わる
+{交|まじ}わら
+{交|まじ}わって
+{大|おお}きく
+{大|おお}きす
+{小|ちい}さす
+{量|りょう}
+{底面積|ていめんせき}
+{組|くみ}
+{軸|じく}
+{逆|ぎゃく}
+{逆数|ぎゃくすう}
+{整数|せいすう}
+{四捨五入|ししゃごにゅう}
+{切|き}り{捨|す}て
+{切|き}り{上|あ}げ
+{分度器|ぶんどき}
+{読|よ}んだ
+{読|よ}もう
+{見当|けんとう}
+{順|じゅん}に
+{順|じゅん}じょ
+{商|しょう}
+{気|き}にせず
+{帯分数|たいぶんすう}
+{仮分数|かぶんすう}
+{角形|かくけい}
+{多角形|たかくけい}
+{正多角形|せいたかくけい}
+{偶数|ぐうすう}
+{奇数|きすう}
+{見|み}れば
+{同時|どうじ}
+{走|はし}る
+{割合|わりあい}
+{百分率|ひゃくぶんりつ}
+{拡大図|かくだいず}
+{縮図|しゅくず}
+{細|こま}かく
+{細|こま}かい
+{体積|たいせき}
+{等|ひと}しい
+{見|み}つかる
+{代金|だいきん}
+{止|と}めた
+{見積|みつ}もろう
+{見積|みつ}もり
+{部屋|へや}
+{品物|しなもの}
+{買|か}った
+{買|か}って
+{姉|あね}
+{妹|いもうと}
+{値|あたい}
+{樹形図|じゅけいず}
+{試合|しあい}
+{最頻値|さいひんち}
+{中央値|ちゅうおうち}
+{平均値|へいきんち}
+{平均|へいきん}
+{代表値|だいひょうち}
+{積|つ}まれた
+{高|たか}く
+{第|だい}
+{以上|いじょう}
+{最初|さいしょ}
+{共有|きょうゆう}
+{早|はや}い
+{簡単|かんたん}
+{単位量|たんいりょう}
+{町|まち}
+{人口|じんこう}
+{人口密度|じんこうみつど}
+{密度|みつど}
+{文字|もじ}
+{楽|らく}
+{地図|ちず}
+{扇形|おうぎがた}
+{互|たが}い
+{立体|りったい}
+{身長|しんちょう}
+{年|ねん}れい
+{見積|みつ}もる
 {決|き}めている
 {長|なが}く
 {長|なが}い
@@ -7488,6 +7668,810 @@ def _g3_build():
     return units
 
 
+# 2026-12-21：テストの小4〜小6。章立ては Dropbox「19ch教材/小4・小5・小6/テキスト」に合わせ、
+# 解説の型は小3と同じ（合言葉で言い切る・典型誤答を名指し・図→式・確かめ）。数値と文章はこのアプリ用に作成。
+def _tst(text, scene=None):
+    return dict(text=text, scene=scene)
+
+
+def _teq(*lines):
+    return dict(type='eq', lines=list(lines))
+
+
+def _tP(kind, level, q, answer_text, explain, fields=None, choices=None, answer=None, fig=None, traps=None, check='', fixed=False):
+    out = dict(kind=kind, level=level, q=q, answerText=answer_text, explain=explain, fig=fig, traps=traps or {},
+               generic='どこで{考|かんが}えがずれたかな。{解説|かいせつ}の{図|ず}を{見|み}て、{順番|じゅんばん}にたどろう。', check=check)
+    if choices is not None:
+        out.update(choices=choices, answer=answer, fixedOrder=fixed)
+    else:
+        out['fields'] = [dict(pre=f[0], ans=f[1], unit=f[2]) for f in fields]
+    return out
+
+
+def _tfmt(x):
+    return f'{x:g}' if isinstance(x, float) else str(x)
+
+
+def _g4_build():
+    U = []
+    # 1 大きい数（億・兆）s4m1〜3・s4m5
+    pr = []
+    for kan, n in [('三億五千万', 350000000), ('二十億四千万', 2040000000), ('七千八百億', 780000000000)]:
+        pr.append(_tP('write', 1, f'{kan}を数字で書こう。', str(n),
+                      [_tst('一、万、億、兆と、4けたごとに位の名前がかわる。', dict(type='place', n=n % 10**12 // 10**4, names=['千億', '百億', '十億', '一億', '千万', '百万', '十万', '一万'], note='右に一万より下の4けた（0000）がつづく')),
+                       _tst(f'答えは{n}。', _teq(f'{n:,}'.replace(',', ' ')))],
+                      fields=[('', n, '')]))
+    for a, b in [(300, 4000), (25, 3000), (120, 50)]:
+        z = len(str(a)) - len(str(a).rstrip('0')) + len(str(b)) - len(str(b).rstrip('0'))
+        ca, cb = int(str(a).rstrip('0')), int(str(b).rstrip('0'))
+        pr.append(_tP('zeros', 2, f'{a}×{b}＝□', str(a * b),
+                      [_tst('0をとって計算して、とった0の数だけあとでつける。', _teq(f'{ca}×{cb}＝{ca * cb}', f'0を{z}こつける', f'{a * b}'))],
+                      fields=[('', a * b, '')], traps={str(ca * cb): '0をつけわすれたね。とった0の数だけつけよう。'}))
+    for n, k in [(3500, 10), (420000, 100)]:
+        pr.append(_tP('times', 2, f'{n}を{k}倍した数は？', str(n * k),
+                      [_tst(f'{k}倍すると位が{len(str(k)) - 1}つ上がる。', _teq(f'{n}×{k}＝{n * k}'))], fields=[('', n * k, '')]))
+    for n in [40000000, 2000000000]:
+        pr.append(_tP('count', 3, f'{n}は一万を何こ集めた数？', str(n // 10000),
+                      [_tst('一万を1こにすると、数の右から0を4つとる。', _teq(f'{n}÷10000＝{n // 10000}'))], fields=[('', n // 10000, 'こ')]))
+    U.append(dict(id='g4_ookii', title='大きい数', sub='億と兆', lesson=[
+        _tst('一、十、百、千のまとまりが4けたで1組。一万、一億、一兆と、4けたごとに名前がかわる。', dict(type='place', n=35000000, names=['千万', '百万', '十万', '一万', '千', '百', '十', '一'])),
+        _tst('1億は1000万の10倍。1兆は1000億の10倍。', _teq('1000万×10＝1億', '1000億×10＝1兆')),
+        _tst('0の多いかけ算は、0をとって計算し、あとで0をつける。', _teq('300×4000', '3×4＝12', '0を5こつけて1200000'))], problems=pr))
+
+    # 2 角の大きさ s4m6〜9
+    pr = []
+    for v in [40, 75, 130, 160]:
+        pr.append(_tP('read', 1, '赤い角は何度？', f'{v}度',
+                      [_tst('分度器の中心を角の頂点に合わせ、0の線を辺に合わせる。', dict(type='protractor', value=v)),
+                       _tst(f'もう1つの辺が通る目もりを読む。{v}度。', dict(type='protractor', value=v, show=1))],
+                      fields=[('', v, '度')], fig=dict(type='protractor', value=v), traps={str(180 - v): '反対がわの目もりを読んだね。0から数え始めた方の目もりを読もう。'}))
+    for v in [210, 300]:
+        pr.append(_tP('big', 3, f'{v}度の角は、180度より何度大きい？', f'{v - 180}度',
+                      [_tst('180度は半回転。それより大きい角は、180度と、のこりに分けて考える。', _teq(f'{v}−180＝{v - 180}'))],
+                      fields=[('', v - 180, '度')]))
+    for a, b, op in [(45, 30, '+'), (60, 45, '+'), (90, 30, '+'), (60, 45, '-')]:
+        v = a + b if op == '+' else a - b
+        pr.append(_tP('set', 2, f'三角じょうぎの{a}度と{b}度の角を{"合わせる" if op == "+" else "重ねる"}と、何度？', f'{v}度',
+                      [_tst('三角じょうぎの角は、90度・45度・45度と、90度・60度・30度。', dict(type='angles', list=[30, 45, 60, 90])),
+                       _tst(f'{"合わせるとたし算" if op == "+" else "重ねたのこりはひき算"}。', _teq(f'{a}{"＋" if op == "+" else "−"}{b}＝{v}'))],
+                      fields=[('', v, '度')]))
+    pr.append(_tP('turn', 1, '1回転は何度？', '360度', [_tst('半回転が180度。1回転はその2つ分。', _teq('180×2＝360'))], fields=[('', 360, '度')], traps={'180': '180度は半回転だよ。'}))
+    U.append(dict(id='g4_kaku', title='角の大きさ', sub='分度器・三角じょうぎ', lesson=[
+        _tst('角の大きさは度で表す。直角は90度、半回転は180度、1回転は360度。', dict(type='angles', list=[30, 60, 90])),
+        _tst('分度器は、中心を頂点に、0の線を辺に合わせて、もう1つの辺の目もりを読む。', dict(type='protractor', value=65, show=1)),
+        _tst('180度より大きい角は、180度にいくつたすかで考える。', _teq('220度＝180度＋40度'))], problems=pr))
+
+    # 3 わり算の筆算 s4m10〜14・27〜31
+    pr = []
+    for a, b in [(72, 3), (96, 4), (85, 5), (78, 6)]:
+        pr.append(_tP('one', 1, f'{a}÷{b}＝□', str(a // b),
+                      [_tst('十の位から、たてる→かける→ひく→おろす。', _teq(f'{a // 10}÷{b}＝{a // 10 // b}あまり{a // 10 % b}', f'{a // 10 % b}{a % 10}÷{b}＝{(a // 10 % b * 10 + a % 10) // b}')),
+                       _tst(f'答えは{a // b}。', _teq(f'{a}÷{b}＝{a // b}'))],
+                      fields=[('', a // b, '')], check=f'{b}×{a // b}＝{a}。'))
+    for a, b in [(89, 4), (157, 6), (230, 7)]:
+        q_, r_ = divmod(a, b)
+        pr.append(_tP('rem', 2, f'{a}÷{b}＝□あまり○', f'{q_}あまり{r_}',
+                      [_tst('上の位から順に、たてる→かける→ひく→おろす。', _teq(f'{b}×{q_}＝{b * q_}', f'{a}−{b * q_}＝{r_}')),
+                       _tst('あまりは、わる数より小さい。', None)],
+                      fields=[('', q_, ''), ('あまり', r_, '')], check=f'{b}×{q_}＋{r_}＝{a}。'))
+    for a, b in [(180, 30), (560, 70), (240, 60)]:
+        pr.append(_tP('tens', 2, f'{a}÷{b}＝□', str(a // b),
+                      [_tst('10のまとまりで考える。', _teq(f'{a // 10}÷{b // 10}＝{a // b}'))], fields=[('', a // b, '')]))
+    for a, b in [(84, 21), (156, 26), (391, 23)]:
+        pr.append(_tP('two', 3, f'{a}÷{b}＝□', str(a // b),
+                      [_tst(f'{b}を{round(b, -1)}と見て、答えの見当をつける（かりの商）。', _teq(f'{a}÷{round(b, -1)} → およそ{a // round(b, -1)}')),
+                       _tst('かけて大きすぎたら1小さく、小さすぎたら1大きくする。', _teq(f'{b}×{a // b}＝{b * (a // b)}'))],
+                      fields=[('', a // b, '')], check=f'{b}×{a // b}＝{a}。'))
+    U.append(dict(id='g4_warihissan', title='わり算の筆算', sub='たてる・かける・ひく・おろす', lesson=[
+        _tst('わり算の筆算は、上の位から「たてる→かける→ひく→おろす」をくり返す。', _teq('72÷3', '7÷3＝2あまり1', '12÷3＝4', '答え24')),
+        _tst('何十でわる計算は、10のまとまりで考える。', _teq('180÷30', '18÷3＝6')),
+        _tst('2けたでわるときは、わる数を何十と見て、答えの見当をつける。', _teq('84÷21', '84÷20 → およそ4', '21×4＝84'))], problems=pr))
+
+    # 4 垂直・平行と四角形 s4m15〜19
+    pr = []
+    qs = [('向かい合った2組の辺が平行な四角形は？', ['平行四辺形', '台形', 'ひし形', '長方形'], 0, '台形は1組だけ平行。'),
+          ('向かい合った1組の辺だけが平行な四角形は？', ['台形', '平行四辺形', 'ひし形', '正方形'], 0, '平行四辺形は2組とも平行だよ。'),
+          ('4つの辺の長さがみんな同じ四角形で、角が直角でないものは？', ['ひし形', '正方形', '長方形', '台形'], 0, '正方形は角も直角。'),
+          ('2本の直線が交わってできる角が直角のとき、2本の直線は？', ['垂直', '平行', '対角線', '辺'], 0, '平行は、どこまでのばしても交わらない2本だよ。'),
+          ('1本の直線に垂直な2本の直線は？', ['平行', '垂直', '交わる', 'ねじれ'], 0, '同じ直線に垂直な2本は、平行になるよ。')]
+    for k, (q, ch, a, t) in enumerate(qs):
+        pr.append(_tP('term', 1 + k % 2, q, ch[a],
+                      [_tst('平行は、どこまでのばしても交わらない2本。垂直は、直角に交わる2本。', dict(type='shape', kind='para', b=6, h=4, off=2)),
+                       _tst('台形：平行が1組。平行四辺形：平行が2組。ひし形：辺がみんな同じ。', dict(type='shape', kind='trap', b=7, top=3, h=4, off=2))],
+                      choices=ch, answer=a, traps={'c1': t}))
+    for b, side, ang in [(6, 4, 70), (8, 5, 110)]:
+        pr.append(_tP('para', 2, f'平行四辺形で、1つの角が{ang}度のとき、となりの角は何度？', f'{180 - ang}度',
+                      [_tst('平行四辺形のとなり合う角をたすと180度。', dict(type='shape', kind='para', b=b, h=4, off=2)),
+                       _tst(f'180−{ang}＝{180 - ang}度。', _teq(f'180−{ang}＝{180 - ang}'))],
+                      fields=[('', 180 - ang, '度')], traps={str(ang): '向かい合う角と、となりの角をまちがえたね。向かい合う角は同じ大きさだよ。'}))
+    for b, s in [(6, 4), (9, 5)]:
+        pr.append(_tP('paraside', 1, f'平行四辺形の2つの辺が{b}cmと{s}cmです。まわりの長さは何cm？', f'{2 * (b + s)}cm',
+                      [_tst('平行四辺形の向かい合う辺の長さは同じ。', _teq(f'({b}＋{s})×2＝{2 * (b + s)}'))], fields=[('', 2 * (b + s), 'cm')], traps={str(b + s): '2辺だけたしたね。向かい合う辺もあるので2倍しよう。'}))
+    U.append(dict(id='g4_shikaku', title='垂直・平行と四角形', sub='台形・平行四辺形・ひし形', lesson=[
+        _tst('直角に交わる2本の直線は垂直。どこまでのばしても交わらない2本は平行。', _teq('垂直：直角に交わる', '平行：交わらない')),
+        _tst('平行な辺が1組の四角形が台形。2組が平行四辺形。', dict(type='shape', kind='trap', b=7, top=3, h=4, off=2)),
+        _tst('平行四辺形は、向かい合う辺の長さも、向かい合う角の大きさも同じ。4つの辺がみんな同じなのがひし形。', dict(type='shape', kind='para', b=6, h=4, off=2))], problems=pr))
+
+    # 5 小数（しくみ・たし算ひき算・×整数・÷整数）s4m22〜26・71〜75
+    pr = []
+    for a, b in [(2.45, 1.38), (0.76, 0.58), (3.2, 1.75)]:
+        s = round(a + b, 2)
+        pr.append(_tP('add', 1, f'{_tfmt(a)}＋{_tfmt(b)}＝□', _tfmt(s),
+                      [_tst('小数点をそろえて書き、整数と同じように計算する。', _teq(f'{_tfmt(a)}＋{_tfmt(b)}＝{_tfmt(s)}')),
+                       _tst('0.01がいくつ分か、で考えても同じ。', _teq(f'{round(a * 100)}＋{round(b * 100)}＝{round(s * 100)}', f'0.01が{round(s * 100)}こで{_tfmt(s)}'))],
+                      fields=[('', _tfmt(s), '')], traps={str(round(s * 100)): '小数点をわすれたね。'}))
+    for a, b in [(5, 2.36), (4.03, 1.6)]:
+        s = round(a - b, 2)
+        pr.append(_tP('sub', 2, f'{_tfmt(a)}−{_tfmt(b)}＝□', _tfmt(s),
+                      [_tst('小数点をそろえる。けたが足りないところは0があると考える。', _teq(f'{a:.2f}−{b:.2f}＝{s:.2f}'))],
+                      fields=[('', _tfmt(s), '')]))
+    for a, k in [(2.4, 3), (1.25, 4), (0.8, 6)]:
+        s = round(a * k, 2)
+        pr.append(_tP('mul', 2, f'{_tfmt(a)}×{k}＝□', _tfmt(s),
+                      [_tst('小数点を気にせず整数のようにかけて、あとで小数点をうつ。', _teq(f'{round(a * 10 ** len(str(a).split(".")[1]))}×{k}＝{round(a * 10 ** len(str(a).split(".")[1])) * k}', f'小数点をもどして{_tfmt(s)}'))],
+                      fields=[('', _tfmt(s), '')], traps={str(round(a * 10 ** len(str(a).split('.')[1])) * k): '小数点をうちわすれたね。'}))
+    for a, k in [(8.4, 4), (7.5, 3), (0.96, 8)]:
+        s = round(a / k, 2)
+        pr.append(_tP('div', 3, f'{_tfmt(a)}÷{k}＝□', _tfmt(s),
+                      [_tst('わられる数の小数点の真上に、答えの小数点をうつ。', _teq(f'{_tfmt(a)}÷{k}＝{_tfmt(s)}')),
+                       _tst(f'確かめ：{k}×{_tfmt(s)}＝{_tfmt(a)}。', None)],
+                      fields=[('', _tfmt(s), '')]))
+    for v in [3.27, 0.48]:
+        pr.append(_tP('count', 1, f'{_tfmt(v)}は0.01を何こ集めた数？', str(round(v * 100)),
+                      [_tst('0.01が100こで1。', _teq(f'{_tfmt(v)}＝0.01×{round(v * 100)}'))], fields=[('', round(v * 100), 'こ')]))
+    U.append(dict(id='g4_shousuu', title='小数の計算', sub='たし算・ひき算・かけ算・わり算', lesson=[
+        _tst('1を10等分した1つが0.1、0.1を10等分した1つが0.01。', dict(type='dec', value=0.7)),
+        _tst('小数のたし算・ひき算は、小数点をそろえて書く。', _teq('2.45', '＋1.38', '＝3.83')),
+        _tst('小数×整数は、整数のようにかけてから小数点をうつ。小数÷整数は、小数点の真上に答えの小数点。', _teq('2.4×3＝7.2', '8.4÷4＝2.1'))], problems=pr))
+
+    # 6 計算のきまり s4m29B〜34B
+    pr = []
+    for e, v, wrong in [('8＋6×3', 26, 42), ('20−12÷4', 17, 2), ('(8＋6)×3', 42, 26), ('5×(10−4)', 30, 46)]:
+        pr.append(_tP('order', 1 if '(' not in e else 2, f'{e}＝□', str(v),
+                      [_tst('（ ）の中を先に計算する。つぎに、×と÷を、たし算・ひき算より先に。', _teq(e, f'＝{v}'))],
+                      fields=[('', v, '')], traps={str(wrong): '左から順に計算したね。×・÷（と（ ）の中）を先にしよう。'}))
+    for a, b, c in [(25, 7, 4), (98, 3, 0)]:
+        if c:
+            pr.append(_tP('kufu', 3, f'{a}×{b}×{c}を、くふうして計算しよう。', str(a * b * c),
+                          [_tst(f'{a}×{c}＝{a * c}を先にすると楽。かける順番をかえても答えは同じ。', _teq(f'{a}×{c}＝{a * c}', f'{a * c}×{b}＝{a * b * c}'))], fields=[('', a * b * c, '')]))
+        else:
+            pr.append(_tP('kufu', 3, f'{a}×{b}を、くふうして計算しよう。', str(a * b),
+                          [_tst(f'{a}を100−{100 - a}と考える。', _teq(f'{a}×{b}', f'＝100×{b}−{100 - a}×{b}', f'＝{100 * b}−{(100 - a) * b}', f'＝{a * b}'))], fields=[('', a * b, '')]))
+    for p_, n, pay in [(120, 3, 500), (80, 5, 1000)]:
+        pr.append(_tP('shop', 2, f'{p_}円のパンを{n}こ買って、{pay}円出しました。おつりはいくら？（1つの式で）', f'{pay - p_ * n}円',
+                      [_tst('1つの式にすると、' + f'{pay}−{p_}×{n}。かけ算を先に。', _teq(f'{pay}−{p_}×{n}', f'＝{pay}−{p_ * n}', f'＝{pay - p_ * n}'))],
+                      fields=[('', pay - p_ * n, '円')], traps={str((pay - p_) * n): 'ひき算を先にしたね。かけ算が先だよ。'}))
+    U.append(dict(id='g4_kimari', title='計算のきまり', sub='計算の順じょ・くふう', lesson=[
+        _tst('（ ）があれば中を先に。×・÷は、＋・−より先に計算する。', _teq('8＋6×3', '＝8＋18', '＝26')),
+        _tst('かける順番をかえても答えは同じ。25×4や125×8のように、きりのよい組を先に。', _teq('25×7×4', '＝25×4×7', '＝700')),
+        _tst('お話を1つの式にすると、何を先に計算するかがはっきりする。', _teq('500−120×3＝140'))], problems=pr))
+
+    # 7 面積 s4m41〜44
+    pr = []
+    for w, h in [(6, 4), (9, 7), (12, 5)]:
+        pr.append(_tP('rect', 1, f'たて{h}cm、横{w}cmの長方形の面積は？', f'{w * h}cm²',
+                      [_tst('1cm²の正方形が何こあるか。1列の数×列の数＝たて×横。', dict(type='grid', w=w, h=h)),
+                       _tst(f'{h}×{w}＝{w * h}cm²。', _teq(f'{h}×{w}＝{w * h}'))],
+                      fields=[('', w * h, 'cm²')], traps={str(w + h): 'たてと横をたしたね。面積はかけ算だよ。', str(2 * (w + h)): 'まわりの長さを求めたね。面積は中の広さだよ。'}))
+    for s in [7, 15]:
+        pr.append(_tP('sq', 1, f'1辺が{s}cmの正方形の面積は？', f'{s * s}cm²',
+                      [_tst('正方形の面積＝1辺×1辺。', _teq(f'{s}×{s}＝{s * s}'))], fields=[('', s * s, 'cm²')], traps={str(4 * s): 'まわりの長さを求めたね。', str(s * 2): '2倍したね。1辺×1辺だよ。'}))
+    for W, H, cw, ch in [(8, 6, 3, 2), (10, 7, 4, 3)]:
+        pr.append(_tP('L', 3, f'横{W}cm、たて{H}cmの長方形から、右上の横{cw}cm・たて{ch}cmを切りとった形の面積は？', f'{W * H - cw * ch}cm²',
+                      [_tst('大きい長方形の面積から、切りとった部分の面積をひく。', dict(type='grid', w=W, h=H, cut=[cw, ch])),
+                       _tst(f'{W}×{H}−{cw}×{ch}＝{W * H}−{cw * ch}＝{W * H - cw * ch}cm²。', _teq(f'{W}×{H}＝{W * H}', f'{cw}×{ch}＝{cw * ch}', f'{W * H}−{cw * ch}＝{W * H - cw * ch}'))],
+                      fields=[('', W * H - cw * ch, 'cm²')], fig=dict(type='grid', w=W, h=H, cut=[cw, ch]), traps={str(W * H): 'まわりの長方形全部だね。切りとった部分をひこう。'}))
+    for q, a, unit, t in [('1m²は何cm²？', 10000, 'cm²', ('100', '1m＝100cmなので、100×100だよ。')), ('1haは何m²？', 10000, 'm²', ('100', '1haは1辺100mの正方形。100×100だよ。')), ('1aは何m²？', 100, 'm²', ('10', '1aは1辺10mの正方形。10×10だよ。')), ('1km²は何m²？', 1000000, 'm²', ('1000', '1km＝1000m。1000×1000だよ。'))]:
+        pr.append(_tP('unit', 2, q, f'{a}{unit}', [_tst('広さの単位は、1辺の長さの正方形で考える。1辺が10倍になると、面積は100倍。', _teq('1m²＝10000cm²', '1a＝100m²', '1ha＝10000m²', '1km²＝1000000m²'))],
+                      fields=[('', a, unit)], traps={t[0]: t[1]}))
+    U.append(dict(id='g4_menseki', title='面積', sub='cm²・m²・a・ha・km²', lesson=[
+        _tst('広さは、1辺1cmの正方形（1cm²）がいくつ分かで表す。', dict(type='grid', w=4, h=3)),
+        _tst('長方形の面積＝たて×横。正方形の面積＝1辺×1辺。', _teq('3×4＝12cm²')),
+        _tst('切りとった形は、大きい長方形からひくか、2つに分けてたす。', dict(type='grid', w=8, h=6, cut=[3, 2]))], problems=pr))
+
+    # 8 がい数 s4m65〜67
+    pr = []
+    for n, place, ans, nm in [(3486, 100, 3500, '百の位まで'), (72549, 1000, 73000, '千の位まで'), (6248, 1000, 6000, '千の位まで'), (15950, 100, 16000, '百の位まで')]:
+        look = place // 10
+        digit = n // look % 10
+        pr.append(_tP('round', 1, f'{n}を四捨五入して、{nm}のがい数にしよう。', str(ans),
+                      [_tst(f'{nm}のがい数は、その1つ下の位を見る。{digit}だから、{"切り上げ" if digit >= 5 else "切り捨て"}。', dict(type='numberline', min=n // place * place, max=n // place * place + place, step=look, big=place, mark=n)),
+                       _tst(f'答えは{ans}。', _teq(f'{n} → {ans}'))],
+                      fields=[('', ans, '')], traps={str(n // place * place if digit >= 5 else n // place * place + place): f'1つ下の位は{digit}。0〜4は切り捨て、5〜9は切り上げだよ。'}))
+    for a, b in [(3820, 2190), (6480, 1570)]:
+        ra, rb = round(a, -3), round(b, -3)
+        pr.append(_tP('est', 3, f'{a}＋{b}を、それぞれ千の位までのがい数にして見積もろう。', str(ra + rb),
+                      [_tst('先にそれぞれをがい数にしてから計算する。', _teq(f'{a} → {ra}', f'{b} → {rb}', f'{ra}＋{rb}＝{ra + rb}'))], fields=[('', ra + rb, '')]))
+    for lo, hi in [(250, 349)]:
+        pr.append(_tP('range', 3, '百の位までのがい数にすると300になる整数で、いちばん小さい数は？', '250',
+                      [_tst('十の位を四捨五入して300になるのは、250から349まで。', dict(type='numberline', min=200, max=400, step=10, big=100, mark=250, show='250'))],
+                      fields=[('', 250, '')], traps={'200': '200は四捨五入すると200のままだよ。', '251': '250も、5なので切り上げて300になるよ。'}))
+    U.append(dict(id='g4_gaisuu', title='がい数', sub='四捨五入・見積もり', lesson=[
+        _tst('およその数をがい数という。四捨五入は、1つ下の位が0〜4なら切り捨て、5〜9なら切り上げ。', dict(type='numberline', min=3400, max=3500, step=10, big=100, mark=3486, show='3486')),
+        _tst('3486を百の位までにするには、十の位の8を見る。5以上なので切り上げて3500。', _teq('3486 → 3500')),
+        _tst('見積もりは、がい数にしてから計算する。', _teq('3820＋2190', '→ 4000＋2000＝6000'))], problems=pr))
+
+    # 9 分数（仮分数・帯分数・同分母）s4m51〜55
+    pr = []
+    for num, den in [(7, 3), (11, 4), (13, 5)]:
+        w, r = divmod(num, den)
+        pr.append(_tP('toband', 1, f'{num}/{den}を帯分数にしよう。（整数と分子と分母）', f'{w}と{r}/{den}',
+                      [_tst(f'1は{den}/{den}。{num}の中に{den}がいくつあるか。', dict(type='bars', list=[[den, den]] * w + [[r, den]])),
+                       _tst(f'{num}÷{den}＝{w}あまり{r}。だから{w}と{r}/{den}。', _teq(f'{num}÷{den}＝{w}あまり{r}'))],
+                      fields=[('整数', w, ''), ('分子', r, ''), ('分母', den, '')]))
+    for w, r, den in [(2, 1, 3), (1, 3, 5), (3, 2, 4)]:
+        pr.append(_tP('tokari', 2, f'{w}と{r}/{den}を仮分数にしよう。', f'{w * den + r}/{den}',
+                      [_tst(f'1は{den}/{den}。{w}は{w * den}/{den}。', dict(type='bars', list=[[den, den]] * w + [[r, den]])),
+                       _tst(f'{w * den}＋{r}＝{w * den + r}。だから{w * den + r}/{den}。', _teq(f'{den}×{w}＋{r}＝{w * den + r}'))],
+                      fields=[('分子', w * den + r, ''), ('分母', den, '')], traps={f'{w + r},{den}': f'整数の{w}をそのままたしたね。{w}は{w * den}/{den}だよ。'}))
+    for a, b, den in [(4, 5, 7), (3, 4, 6)]:
+        s = a + b
+        pr.append(_tP('add', 2, f'{a}/{den}＋{b}/{den}＝□/○', f'{s}/{den}',
+                      [_tst('分母はそのまま。分子をたす。', _teq(f'{a}/{den}＋{b}/{den}＝{s}/{den}')),
+                       _tst(f'1より大きい答えは、帯分数で{s // den}と{s % den}/{den}とも表せる。', None)],
+                      fields=[('分子', s, ''), ('分母', den, '')], traps={f'{s},{den * 2}': '分母もたしたね。分母はそのままだよ。'}))
+    for w1, a, w2, b, den in [(2, 3, 1, 2, 5), (3, 1, 1, 3, 4)]:
+        tot = (w1 * den + a) - (w2 * den + b)
+        pr.append(_tP('sub', 3, f'{w1}と{a}/{den}−{w2}と{b}/{den}＝□/○（仮分数で）', f'{tot}/{den}',
+                      [_tst('ひけないときは、仮分数になおしてから計算する。', _teq(f'{w1 * den + a}/{den}−{w2 * den + b}/{den}', f'＝{tot}/{den}'))],
+                      fields=[('分子', tot, ''), ('分母', den, '')]))
+    for den in [2, 3]:
+        pr.append(_tP('eq', 2, f'1/{den}と大きさが等しい分数で、分母が{den * 4}のものは？（分子を書こう）', f'{4}/{den * 4}',
+                      [_tst('分母と分子に同じ数をかけても、大きさはかわらない。', dict(type='bars', list=[[1, den], [4, den * 4]])),
+                       _tst(f'分母を4倍したので、分子も4倍。', _teq(f'1/{den}＝{4}/{den * 4}'))],
+                      fields=[('分子', 4, '')]))
+    U.append(dict(id='g4_bunsuu', title='分数', sub='仮分数・帯分数', lesson=[
+        _tst('分子が分母と同じか大きい分数を仮分数、整数と分数を合わせたものを帯分数という。', dict(type='bars', list=[[3, 3], [3, 3], [1, 3]])),
+        _tst('7/3は、1（3/3）が2つと1/3。だから2と1/3。', _teq('7÷3＝2あまり1', '7/3＝2と1/3')),
+        _tst('分母が同じ分数のたし算・ひき算は、分子だけ計算する。', _teq('4/7＋5/7＝9/7'))], problems=pr))
+
+    # 10 直方体と立方体 s4m56・57
+    pr = []
+    for q, a, t in [('直方体の面の数は？', 6, ('8', '頂点の数だね。面は6つ。')), ('直方体の辺の数は？', 12, ('8', '頂点の数だね。辺は12本。')), ('直方体の頂点の数は？', 8, ('12', '辺の数だね。頂点は8つ。')), ('立方体の面の数は？', 6, ('4', '見えない面も数えよう。'))]:
+        pr.append(_tP('count', 1, q, str(a), [_tst('見えない面・辺・頂点も数える。面6、辺12、頂点8。', dict(type='box', a=5, b=3, c=3))],
+                      fields=[('', a, '')], traps={t[0]: t[1]}))
+    pr.append(_tP('par', 2, '直方体で、1つの面に平行な面はいくつ？', '1つ',
+                  [_tst('向かい合う面が平行。1つの面に平行なのは、向かいの1つだけ。', dict(type='box', a=5, b=3, c=3))], fields=[('', 1, 'つ')], traps={'4': 'となりの4つの面は垂直だよ。'}))
+    pr.append(_tP('perp', 2, '直方体で、1つの面に垂直な面はいくつ？', '4つ',
+                  [_tst('となり合う面は垂直。1つの面のとなりには4つの面がある。', dict(type='box', a=5, b=3, c=3))], fields=[('', 4, 'つ')], traps={'1': '向かいの面は平行。垂直なのは、となりの4つだよ。'}))
+    for a, b, c in [(5, 3, 2), (4, 4, 4)]:
+        pr.append(_tP('len', 3, f'たて{b}cm・横{a}cm・高さ{c}cmの直方体の、辺の長さを全部たすと何cm？', f'{4 * (a + b + c)}cm',
+                      [_tst('同じ長さの辺が4本ずつ、3組ある。', dict(type='box', a=a, b=b, c=c)),
+                       _tst(f'({a}＋{b}＋{c})×4＝{4 * (a + b + c)}cm。', _teq(f'({a}＋{b}＋{c})×4＝{4 * (a + b + c)}'))],
+                      fields=[('', 4 * (a + b + c), 'cm')], traps={str(a + b + c): '3本だけたしたね。同じ長さの辺が4本ずつあるよ。'}))
+    U.append(dict(id='g4_hako', title='直方体と立方体', sub='面・辺・頂点', lesson=[
+        _tst('長方形だけ、または長方形と正方形でかこまれた形が直方体。正方形だけが立方体。', dict(type='box', a=5, b=3, c=3)),
+        _tst('面は6つ、辺は12本、頂点は8つ。見えないところも数える。', _teq('面6・辺12・頂点8')),
+        _tst('向かい合う面は平行、となり合う面は垂直。', dict(type='box', a=4, b=4, c=4))], problems=pr))
+
+    # 11 変わり方調べ s4m61
+    pr = []
+    for tot in [10, 14]:
+        pr.append(_tP('sum', 1, f'まわりの長さが{tot * 2}cmの長方形で、たてが3cmのとき横は何cm？', f'{tot - 3}cm',
+                      [_tst(f'たて＋横は、まわりの半分の{tot}cm。', dict(type='table', rows=[['たて', '1', '2', '3', '4'], ['横', str(tot - 1), str(tot - 2), '□', str(tot - 4)]], hl=[3])),
+                       _tst(f'たて＋横＝{tot}。{tot}−3＝{tot - 3}。', _teq(f'□＋○＝{tot}', f'{tot}−3＝{tot - 3}'))],
+                      fields=[('', tot - 3, 'cm')], traps={str(tot * 2 - 3): 'まわりの長さからひいたね。たて＋横はまわりの半分だよ。'}))
+    for k in [3, 4]:
+        pr.append(_tP('prod', 2, f'1辺{k}cmの正三角形をならべます。…と表で、だんの数が5のとき、まわりの長さは？' if False else f'1こ{k}円のあめを□こ買うと、代金は○円。□が7のとき○は？', f'{7 * k}円',
+                      [_tst('表にすると、□が1ふえると○は同じだけふえる。', dict(type='table', rows=[['□（こ）', '1', '2', '3', '7'], ['○（円）', str(k), str(2 * k), str(3 * k), '?']], hl=[4])),
+                       _tst(f'○＝{k}×□。{k}×7＝{7 * k}。', _teq(f'○＝{k}×□', f'{k}×7＝{7 * k}'))],
+                      fields=[('', 7 * k, '円')]))
+    for start in [2]:
+        pr.append(_tP('posts', 3, 'ぼうで正方形を横に1列ならべます。正方形1こに4本、2こで7本、3こで10本。正方形が6このとき、ぼうは何本？', '19本',
+                      [_tst('表にして、ふえ方を見る。正方形が1ふえると、ぼうは3本ふえる。', dict(type='table', rows=[['正方形（こ）', '1', '2', '3', '6'], ['ぼう（本）', '4', '7', '10', '?']], hl=[4])),
+                       _tst('最初の1本＋3×正方形の数。1＋3×6＝19。', _teq('1＋3×6＝19'))],
+                      fields=[('', 19, '本')], traps={'24': '正方形1こに4本ずつと考えたね。となりとぼうを1本共有しているよ。'}))
+    U.append(dict(id='g4_kawari', title='変わり方調べ', sub='表と式', lesson=[
+        _tst('ともなって変わる2つの数は、表にするときまりが見つかる。', dict(type='table', rows=[['たて', '1', '2', '3', '4'], ['横', '9', '8', '7', '6']])),
+        _tst('たて＋横がいつも10。□＋○＝10という式で表せる。', _teq('□＋○＝10')),
+        _tst('1ふえるといくつふえるかを見ると、かけ算の式が見つかることもある。', _teq('○＝3×□'))], problems=pr))
+    return U
+
+
+def _g5_build():
+    from math import gcd
+    U = []
+    # 1 体積 s5m3〜7
+    pr = []
+    for a, b, c in [(5, 3, 4), (6, 4, 2), (8, 5, 3)]:
+        pr.append(_tP('cuboid', 1, f'たて{b}cm・横{a}cm・高さ{c}cmの直方体の体積は？', f'{a * b * c}cm³',
+                      [_tst('1cm³の立方体が何こあるか。1だん分（たて×横）×だんの数（高さ）。', dict(type='box', a=a, b=b, c=c, layers=1)),
+                       _tst(f'{b}×{a}×{c}＝{a * b * c}cm³。', _teq(f'{b}×{a}＝{a * b}（1だん分）', f'{a * b}×{c}＝{a * b * c}'))],
+                      fields=[('', a * b * c, 'cm³')], traps={str(a + b + c): 'たて・横・高さをたしたね。体積はかけ算だよ。', str(a * b): '1だん分だけだね。高さの分だけ重なっているよ。'}))
+    for s in [4, 6]:
+        pr.append(_tP('cube', 1, f'1辺{s}cmの立方体の体積は？', f'{s ** 3}cm³',
+                      [_tst('立方体の体積＝1辺×1辺×1辺。', _teq(f'{s}×{s}×{s}＝{s ** 3}'))], fields=[('', s ** 3, 'cm³')], traps={str(s * s): '1辺×1辺で止めたね。もう1回かけよう。', str(s * 3): '3倍したね。1辺を3回かけよう。'}))
+    for q, a, unit, t in [('1Lは何cm³？', 1000, 'cm³', ('100', '1Lは1辺10cmの立方体。10×10×10だよ。')), ('1m³は何cm³？', 1000000, 'cm³', ('10000', 'それは1m²の面積。体積は100×100×100だよ。')), ('1m³は何L？', 1000, 'L', ('100', '1m³＝1000000cm³、1L＝1000cm³。'))]:
+        pr.append(_tP('unit', 2, q, f'{a}{unit}', [_tst('体積の単位は、1辺の長さの立方体で考える。', _teq('1L＝1000cm³', '1m³＝1000000cm³', '1m³＝1000L'))], fields=[('', a, unit)], traps={t[0]: t[1]}))
+    for a, b, c, ca, cb in [(8, 5, 6, 3, 5)]:
+        pr.append(_tP('L', 3, f'たて{b}cm・横{a}cm・高さ{c}cmの直方体から、たて{b}cm・横{ca}cm・高さ{c - 2}cmの直方体を切りとった形の体積は？', f'{a * b * c - ca * b * (c - 2)}cm³',
+                      [_tst('大きい直方体から、切りとった部分をひく。', _teq(f'{b}×{a}×{c}＝{a * b * c}', f'{b}×{ca}×{c - 2}＝{ca * b * (c - 2)}', f'{a * b * c}−{ca * b * (c - 2)}＝{a * b * c - ca * b * (c - 2)}'))],
+                      fields=[('', a * b * c - ca * b * (c - 2), 'cm³')]))
+    U.append(dict(id='g5_taiseki', title='体積', sub='cm³・m³・L', lesson=[
+        _tst('かさは、1辺1cmの立方体（1cm³）が何こ分かで表す。', dict(type='box', a=5, b=3, c=4, layers=1)),
+        _tst('直方体の体積＝たて×横×高さ。1だん分にだんの数をかける。', _teq('3×5＝15（1だん）', '15×4＝60cm³')),
+        _tst('1Lは1辺10cmの立方体で1000cm³。1m³は1000L。', _teq('1L＝1000cm³', '1m³＝1000L'))], problems=pr))
+
+    # 2 小数のかけ算・わり算 s5m8〜14
+    pr = []
+    for a, b in [(2.4, 1.3), (0.6, 0.7), (3.5, 2.4), (1.25, 0.8)]:
+        s = round(a * b, 4)
+        da, db = len(str(a).split('.')[1]), len(str(b).split('.')[1])
+        ia, ib = round(a * 10 ** da), round(b * 10 ** db)
+        pr.append(_tP('mul', 1, f'{_tfmt(a)}×{_tfmt(b)}＝□', _tfmt(s),
+                      [_tst('整数とみてかけて、小数点より下のけた数の合計だけ、右から数えて小数点をうつ。', _teq(f'{ia}×{ib}＝{ia * ib}', f'小数点の下は{da}＋{db}＝{da + db}けた', f'→ {_tfmt(s)}')),
+                       _tst('1より小さい数をかけると、答えはもとの数より小さくなる。' if b < 1 else '見当：およその数でかけて、答えの大きさを確かめよう。', None)],
+                      fields=[('', _tfmt(s), '')], traps={_tfmt(round(ia * ib / 10 ** max(da, db), 4)): f'小数点の下のけた数を{max(da, db)}けたにしたね。2つの数のけた数を合わせよう。'}))
+    for a, b in [(7.2, 0.8), (4.5, 1.5), (9.6, 2.4), (2.1, 0.3)]:
+        s = round(a / b, 4)
+        pr.append(_tP('div', 2, f'{_tfmt(a)}÷{_tfmt(b)}＝□', _tfmt(s),
+                      [_tst('わる数を整数にするため、わる数とわられる数の小数点を同じだけ右へうつす。', _teq(f'{_tfmt(a)}÷{_tfmt(b)}', f'＝{_tfmt(round(a * 10, 4))}÷{_tfmt(round(b * 10, 4))}', f'＝{_tfmt(s)}')),
+                       _tst('1より小さい数でわると、答えはもとの数より大きくなる。' if b < 1 else f'確かめ：{_tfmt(b)}×{_tfmt(s)}＝{_tfmt(a)}。', None)],
+                      fields=[('', _tfmt(s), '')]))
+    for price, kg in [(240, 2.5), (180, 1.5)]:
+        pr.append(_tP('word', 3, f'1mの重さが{price}gのぼうがあります。このぼう{_tfmt(kg)}mの重さは？', f'{_tfmt(round(price * kg, 2))}g',
+                      [_tst('1mあたりの重さ×長さ。長さが小数でもかけ算。', dict(type='tape', parts=[[f'{price}g', 1, 0], [f'{price}g', 1, 0], ['半分', 0.5, 1]] if kg == 2.5 else [[f'{price}g', 1, 0], ['半分', .5, 1]], total=f'{_tfmt(kg)}m')),
+                       _tst(f'{price}×{_tfmt(kg)}＝{_tfmt(round(price * kg, 2))}g。', _teq(f'{price}×{_tfmt(kg)}＝{_tfmt(round(price * kg, 2))}'))],
+                      fields=[('', _tfmt(round(price * kg, 2)), 'g')], traps={_tfmt(round(price / kg, 2)): 'わり算をしたね。1mあたり×長さで、かけ算だよ。'}))
+    U.append(dict(id='g5_shousuu', title='小数のかけ算・わり算', sub='小数点のうち方', lesson=[
+        _tst('小数×小数は、整数とみてかけ、小数点の下のけた数を合わせた数だけ小数点を左へ。', _teq('2.4×1.3', '24×13＝312', '1けた＋1けた＝2けた', '→ 3.12')),
+        _tst('小数÷小数は、わる数が整数になるように、両方の小数点を同じだけ右へうつす。', _teq('7.2÷0.8', '＝72÷8＝9')),
+        _tst('1より小さい数をかけると小さくなり、1より小さい数でわると大きくなる。', _teq('6×0.5＝3', '6÷0.5＝12'))], problems=pr))
+
+    # 3 合同と図形の角 s5m15・16・31〜33・54
+    pr = []
+    for a, b in [(60, 70), (45, 90), (35, 110), (80, 55)]:
+        pr.append(_tP('tri', 1, f'三角形の2つの角が{a}度と{b}度のとき、のこりの角は？', f'{180 - a - b}度',
+                      [_tst('三角形の3つの角を集めると、一直線。180度。', dict(type='angles', list=[a, b, 180 - a - b])),
+                       _tst(f'180−{a}−{b}＝{180 - a - b}度。', _teq(f'180−({a}＋{b})＝{180 - a - b}'))],
+                      fields=[('', 180 - a - b, '度')], traps={str(a + b): 'わかっている角をたしただけだね。180からひこう。', str(360 - a - b): '360からひいたね。三角形は180度だよ。'}))
+    for a, b, c in [(80, 95, 100), (70, 110, 90)]:
+        pr.append(_tP('quad', 2, f'四角形の3つの角が{a}度・{b}度・{c}度のとき、のこりの角は？', f'{360 - a - b - c}度',
+                      [_tst('四角形は対角線で三角形2つに分けられる。180×2＝360度。', dict(type='poly', n=4, split=1)),
+                       _tst(f'360−{a}−{b}−{c}＝{360 - a - b - c}度。', _teq(f'360−({a}＋{b}＋{c})＝{360 - a - b - c}'))],
+                      fields=[('', 360 - a - b - c, '度')], traps={str(180 - a - b - c) if 180 - a - b - c > 0 else 'x': '三角形と同じ180度にしたね。四角形は360度だよ。'}))
+    for n in [5, 6, 8]:
+        pr.append(_tP('poly', 3, f'{n}角形の角の大きさの和は？', f'{180 * (n - 2)}度',
+                      [_tst(f'1つの頂点から対角線をひくと、三角形が{n - 2}こできる。', dict(type='poly', n=n, split=1)),
+                       _tst(f'180×{n - 2}＝{180 * (n - 2)}度。', _teq(f'180×({n}−2)＝{180 * (n - 2)}'))],
+                      fields=[('', 180 * (n - 2), '度')], traps={str(180 * n): f'頂点の数だけ180度をたしたね。三角形は{n - 2}こだよ。'}))
+    for n in [6, 8]:
+        pr.append(_tP('reg', 3, f'正{n}角形の1つの角の大きさは？', f'{180 * (n - 2) // n}度',
+                      [_tst(f'角の和は180×{n - 2}＝{180 * (n - 2)}度。正多角形は角がみんな同じ。', dict(type='poly', n=n, split=1)),
+                       _tst(f'{180 * (n - 2)}÷{n}＝{180 * (n - 2) // n}度。', _teq(f'{180 * (n - 2)}÷{n}＝{180 * (n - 2) // n}'))],
+                      fields=[('', 180 * (n - 2) // n, '度')]))
+    pr.append(_tP('gou', 2, 'ぴったり重ね合わせることのできる2つの図形を何という？', '合同',
+                  [_tst('ずらしても、回しても、裏返しても、ぴったり重なれば合同。対応する辺の長さも角の大きさも同じ。', dict(type='tri', sides=[5, 4, 6]))],
+                  choices=['合同', '平行', '対称', '相似'], answer=0, traps={'c2': '対称は、1つの図形を折ったり回したりして重なること。2つの図形が重なるのは合同だよ。'}))
+    U.append(dict(id='g5_kaku', title='図形の角と合同', sub='三角形180度・四角形360度', lesson=[
+        _tst('三角形の3つの角を切って集めると一直線。だから和は180度。', dict(type='angles', list=[50, 60, 70])),
+        _tst('四角形は対角線で三角形2つ。360度。n角形は三角形が（n−2）こ。', dict(type='poly', n=6, split=1)),
+        _tst('ぴったり重なる2つの図形は合同。対応する辺と角はみんな等しい。', dict(type='tri', sides=[5, 4, 6]))], problems=pr))
+
+    # 4 整数の性質（偶数奇数・倍数約数）s5m17〜20
+    pr = []
+    for a, b in [(4, 6), (6, 9), (8, 12), (3, 5)]:
+        l = a * b // gcd(a, b)
+        pr.append(_tP('lcm', 1, f'{a}と{b}の最小公倍数は？', str(l),
+                      [_tst('それぞれの倍数をならべて、同じ数をさがす。', dict(type='table', rows=[[f'{a}の倍数'] + [str(a * k) for k in range(1, 6)], [f'{b}の倍数'] + [str(b * k) for k in range(1, 6)]])),
+                       _tst(f'いちばん小さい共通の数は{l}。', _teq(f'最小公倍数＝{l}'))],
+                      fields=[('', l, '')], traps={str(a * b) if a * b != l else 'x': f'{a}×{b}をしたね。公倍数だけど、もっと小さい{l}があるよ。'}))
+    for a, b in [(12, 18), (24, 36), (15, 25), (16, 40)]:
+        g = gcd(a, b)
+        pr.append(_tP('gcd', 2, f'{a}と{b}の最大公約数は？', str(g),
+                      [_tst('それぞれの約数を書き出して、共通の数のうちいちばん大きいもの。', _teq(f'{a}の約数：' + '・'.join(str(k) for k in range(1, a + 1) if a % k == 0), f'{b}の約数：' + '・'.join(str(k) for k in range(1, b + 1) if b % k == 0))),
+                       _tst(f'最大公約数は{g}。', None)],
+                      fields=[('', g, '')]))
+    for n, ans in [(37, 1), (58, 0), (123, 1)]:
+        pr.append(_tP('odd', 1, f'{n}は偶数？奇数？', ['偶数', '奇数'][ans],
+                      [_tst('2でわりきれる整数が偶数、わりきれないのが奇数。一の位を見ればわかる。', _teq(f'一の位は{n % 10}'))],
+                      choices=['偶数', '奇数'], answer=ans, fixed=True))
+    for a, b, t in [(6, 8, '6分ごとと8分ごとに出るバスが、9時に同時に出ました。次に同時に出るのは何分後？')]:
+        pr.append(_tP('word', 3, t, '24分後', [_tst('同時になるのは、6と8の公倍数。いちばん早いのは最小公倍数。', _teq('6・12・18・24', '8・16・24', '→ 24'))], fields=[('', 24, '分後')], traps={'48': '6×8をしたね。もっと早い24分後に同時になるよ。'}))
+    U.append(dict(id='g5_baisuu', title='倍数と約数', sub='公倍数・公約数・偶数と奇数', lesson=[
+        _tst('3に整数をかけた数が3の倍数。12をわりきれる数が12の約数。', _teq('3の倍数：3・6・9・12…', '12の約数：1・2・3・4・6・12')),
+        _tst('2つの数に共通な倍数が公倍数、いちばん小さいのが最小公倍数。', dict(type='table', rows=[['4の倍数', '4', '8', '12', '16'], ['6の倍数', '6', '12', '18', '24']], hl=[3])),
+        _tst('共通な約数が公約数、いちばん大きいのが最大公約数。', _teq('12と18の公約数：1・2・3・6'))], problems=pr))
+
+    # 5 分数（約分・通分・たし算ひき算）s5m34〜40
+    pr = []
+    for n, d in [(6, 8), (9, 12), (10, 15), (12, 18)]:
+        g = gcd(n, d)
+        pr.append(_tP('yaku', 1, f'{n}/{d}を約分しよう。', f'{n // g}/{d // g}',
+                      [_tst('分母と分子を、同じ数（公約数）でわる。最大公約数でわると1回で終わる。', dict(type='bars', list=[[n, d], [n // g, d // g]])),
+                       _tst(f'{n}と{d}の最大公約数は{g}。', _teq(f'{n}÷{g}＝{n // g}', f'{d}÷{g}＝{d // g}'))],
+                      fields=[('分子', n // g, ''), ('分母', d // g, '')], traps={f'{n // 2},{d // 2}' if g != 2 else 'x': 'まだ約分できるよ。最大公約数でわろう。'}))
+    for a, b, c, d in [(1, 2, 1, 3), (1, 4, 1, 6), (2, 3, 1, 4), (3, 4, 1, 6)]:
+        l = b * d // gcd(b, d)
+        num = a * (l // b) + c * (l // d)
+        g = gcd(num, l)
+        pr.append(_tP('add', 2, f'{a}/{b}＋{c}/{d}＝□/○', f'{num // g}/{l // g}',
+                      [_tst('分母がちがうときは、通分（分母をそろえる）してからたす。', dict(type='bars', list=[[a * (l // b), l], [c * (l // d), l]])),
+                       _tst(f'分母を{l}にそろえる。', _teq(f'{a * (l // b)}/{l}＋{c * (l // d)}/{l}', f'＝{num}/{l}' + (f'＝{num // g}/{l // g}' if g > 1 else '')))],
+                      fields=[('分子', num // g, ''), ('分母', l // g, '')], traps={f'{a + c},{b + d}': '分母どうし、分子どうしをたしたね。通分してから分子をたそう。'}))
+    for a, b, c, d in [(1, 2, 1, 5), (5, 6, 1, 4)]:
+        l = b * d // gcd(b, d)
+        num = a * (l // b) - c * (l // d)
+        g = gcd(num, l)
+        pr.append(_tP('sub', 3, f'{a}/{b}−{c}/{d}＝□/○', f'{num // g}/{l // g}',
+                      [_tst('通分して、分子をひく。', _teq(f'{a * (l // b)}/{l}−{c * (l // d)}/{l}', f'＝{num}/{l}' + (f'＝{num // g}/{l // g}' if g > 1 else '')))],
+                      fields=[('分子', num // g, ''), ('分母', l // g, '')]))
+    for n, d in [(3, 4), (2, 5), (1, 8)]:
+        pr.append(_tP('dec', 2, f'{n}/{d}を小数にしよう。', _tfmt(n / d),
+                      [_tst('分数は、分子÷分母のわり算の答え。', _teq(f'{n}/{d}＝{n}÷{d}＝{_tfmt(n / d)}'))], fields=[('', _tfmt(n / d), '')]))
+    U.append(dict(id='g5_bunsuu', title='分数のたし算・ひき算', sub='約分・通分', lesson=[
+        _tst('分母と分子に同じ数をかけても、わっても、大きさはかわらない。', dict(type='bars', list=[[1, 2], [2, 4], [3, 6]])),
+        _tst('同じ数でわって簡単にするのが約分。分母をそろえるのが通分。', _teq('6/8＝3/4', '1/2＝3/6、1/3＝2/6')),
+        _tst('分母がちがう分数のたし算は、通分してから分子をたす。', _teq('1/2＋1/3', '＝3/6＋2/6＝5/6'))], problems=pr))
+
+    # 6 平均・単位量あたり s5m21〜26
+    pr = []
+    for vals in [[6, 8, 7, 9], [12, 15, 9, 10, 14], [3, 0, 5, 4]]:
+        avg = sum(vals) / len(vals)
+        pr.append(_tP('avg', 1, f'{"・".join(map(str, vals))}の平均は？', _tfmt(avg),
+                      [_tst('平均は、ならして同じ大きさにしたもの。合計÷こ数。', dict(type='dotplot', vals=vals)),
+                       _tst(f'合計{sum(vals)}÷{len(vals)}＝{_tfmt(avg)}。0も1こに数える。', _teq(f'({"＋".join(map(str, vals))})÷{len(vals)}', f'＝{sum(vals)}÷{len(vals)}＝{_tfmt(avg)}'))],
+                      fields=[('', _tfmt(avg), '')], traps={_tfmt(sum(vals) / (len(vals) - 1)) if 0 in vals else 'x': '0のデータをこ数に入れわすれたね。'}))
+    for avg, n in [(4.5, 6), (62, 5)]:
+        pr.append(_tP('total', 2, f'平均{_tfmt(avg)}で{n}こ分の合計は？', _tfmt(avg * n),
+                      [_tst('合計＝平均×こ数。', _teq(f'{_tfmt(avg)}×{n}＝{_tfmt(avg * n)}'))], fields=[('', _tfmt(avg * n), '')]))
+    for (a_ppl, a_area), (b_ppl, b_area) in [((12, 8), (15, 10))]:
+        pr.append(_tP('crowd', 2, f'Aの部屋は{a_area}m²に{a_ppl}人、Bの部屋は{b_area}m²に{b_ppl}人います。1m²あたりの人数はAが何人？', _tfmt(a_ppl / a_area) + '人',
+                      [_tst('こみぐあいは、1m²あたりの人数でくらべる。', dict(type='table', rows=[['', '人数', '面積', '1m²あたり'], ['A', str(a_ppl), str(a_area), _tfmt(a_ppl / a_area)], ['B', str(b_ppl), str(b_area), _tfmt(b_ppl / b_area)]])),
+                       _tst(f'{a_ppl}÷{a_area}＝{_tfmt(a_ppl / a_area)}人。Bも{_tfmt(b_ppl / b_area)}人で同じこみぐあい。', _teq(f'{a_ppl}÷{a_area}＝{_tfmt(a_ppl / a_area)}'))],
+                      fields=[('', _tfmt(a_ppl / a_area), '人')], traps={_tfmt(round(a_area / a_ppl, 4)): '面積÷人数をしたね。1m²あたりの人数は、人数÷面積だよ。'}))
+    for price, n, m in [(480, 6, 10), (360, 4, 7)]:
+        pr.append(_tP('unit', 3, f'{n}本で{price}円のえんぴつがあります。{m}本では何円？', f'{price // n * m}円',
+                      [_tst('まず1本あたりのねだんを求める。', _teq(f'{price}÷{n}＝{price // n}（1本）')),
+                       _tst(f'{price // n}×{m}＝{price // n * m}円。', _teq(f'{price // n}×{m}＝{price // n * m}'))],
+                      fields=[('', price // n * m, '円')]))
+    for pop, area in [(240000, 60)]:
+        pr.append(_tP('density', 3, f'人口{pop}人、面積{area}km²の町の人口密度は？（1km²あたりの人数）', f'{pop // area}人',
+                      [_tst('人口密度＝人口÷面積。', _teq(f'{pop}÷{area}＝{pop // area}'))], fields=[('', pop // area, '人')]))
+    U.append(dict(id='g5_heikin', title='平均と単位量あたり', sub='ならす・1あたり', lesson=[
+        _tst('平均は、でこぼこをならして同じ大きさにしたもの。合計÷こ数。', dict(type='dotplot', vals=[6, 8, 7, 9])),
+        _tst('こみぐあいは、1m²あたりの人数でくらべる。人数÷面積。', _teq('12人÷8m²＝1.5人')),
+        _tst('1あたりの量がわかれば、いくつ分でもかけ算で求められる。', _teq('480÷6＝80円（1本）', '80×10＝800円'))], problems=pr))
+
+    # 7 速さ s6m21〜25（旧小6）
+    pr = []
+    for d, t in [(180, 3), (240, 4), (420, 6)]:
+        pr.append(_tP('speed', 1, f'{d}kmを{t}時間で走る車の時速は？', f'時速{d // t}km',
+                      [_tst('速さ＝道のり÷時間。1時間あたりに進む道のり。', dict(type='numberline', min=0, max=d, step=d // t, big=d // t, mark=d // t, show=f'1時間で{d // t}km' if False else str(d // t))),
+                       _tst(f'{d}÷{t}＝{d // t}。時速{d // t}km。', _teq(f'{d}÷{t}＝{d // t}'))],
+                      fields=[('時速', d // t, 'km')], traps={str(d * t): 'かけ算をしたね。速さは道のり÷時間だよ。'}))
+    for v, t in [(60, 2.5), (45, 4)]:
+        pr.append(_tP('dist', 2, f'時速{v}kmで{_tfmt(t)}時間進むと、道のりは？', f'{_tfmt(v * t)}km',
+                      [_tst('道のり＝速さ×時間。', _teq(f'{v}×{_tfmt(t)}＝{_tfmt(v * t)}'))], fields=[('', _tfmt(v * t), 'km')], traps={_tfmt(round(v / t, 4)): 'わり算をしたね。道のりは速さ×時間だよ。'}))
+    for d, v in [(150, 50), (210, 70)]:
+        pr.append(_tP('time', 2, f'{d}kmの道のりを時速{v}kmで進むと、何時間？', f'{d // v}時間',
+                      [_tst('時間＝道のり÷速さ。', _teq(f'{d}÷{v}＝{d // v}'))], fields=[('', d // v, '時間')]))
+    for m in [60, 90]:
+        pr.append(_tP('conv', 3, f'分速{m}mは時速何km？', f'時速{_tfmt(m * 60 / 1000)}km',
+                      [_tst('1時間は60分。分速×60で時速（m）。1000mで1km。', _teq(f'{m}×60＝{m * 60}m', f'{m * 60}m＝{_tfmt(m * 60 / 1000)}km'))],
+                      fields=[('時速', _tfmt(m * 60 / 1000), 'km')], traps={str(m * 60): 'mのままだね。1000mで1kmだよ。'}))
+    U.append(dict(id='g5_hayasa', title='速さ', sub='速さ・道のり・時間', lesson=[
+        _tst('速さは、1時間（1分）あたりに進む道のり。時速・分速・秒速で表す。', _teq('速さ＝道のり÷時間')),
+        _tst('道のり＝速さ×時間、時間＝道のり÷速さ。', _teq('時速60km×2時間＝120km', '120km÷時速60km＝2時間')),
+        _tst('分速を時速にするには60倍。mをkmにするには1000でわる。', _teq('分速60m×60＝時速3600m', '＝時速3.6km'))], problems=pr))
+
+    # 8 面積（三角形・平行四辺形・台形・ひし形）s5m41〜45
+    pr = []
+    for b, h, off in [(6, 4, 2), (8, 5, 3), (10, 7, 4)]:
+        pr.append(_tP('para', 1, f'底辺{b}cm・高さ{h}cmの平行四辺形の面積は？', f'{b * h}cm²',
+                      [_tst('はしの三角形を切って反対へ移すと、長方形になる。', dict(type='shape', kind='para', b=b, h=h, off=off)),
+                       _tst(f'底辺×高さ。{b}×{h}＝{b * h}cm²。', _teq(f'{b}×{h}＝{b * h}'))],
+                      fields=[('', b * h, 'cm²')], fig=dict(type='shape', kind='para', b=b, h=h, off=off), traps={str(b * h // 2): '三角形のように2でわったね。平行四辺形は÷2しないよ。'}))
+    for b, h, off in [(8, 5, 3), (6, 7, 2), (9, 4, 4)]:
+        pr.append(_tP('tri', 1, f'底辺{b}cm・高さ{h}cmの三角形の面積は？', f'{_tfmt(b * h / 2)}cm²',
+                      [_tst('同じ三角形を2つ合わせると平行四辺形。だから半分。', dict(type='shape', kind='tri', b=b, h=h, off=off, double=1)),
+                       _tst(f'底辺×高さ÷2。{b}×{h}÷2＝{_tfmt(b * h / 2)}cm²。', _teq(f'{b}×{h}÷2＝{_tfmt(b * h / 2)}'))],
+                      fields=[('', _tfmt(b * h / 2), 'cm²')], fig=dict(type='shape', kind='tri', b=b, h=h, off=off), traps={str(b * h): '÷2をわすれたね。三角形は平行四辺形の半分だよ。'}))
+    for top, b, h in [(3, 7, 4), (4, 8, 5)]:
+        pr.append(_tP('trap', 2, f'上底{top}cm・下底{b}cm・高さ{h}cmの台形の面積は？', f'{_tfmt((top + b) * h / 2)}cm²',
+                      [_tst('同じ台形を逆さにして合わせると、底辺が（上底＋下底）の平行四辺形。', dict(type='shape', kind='trap', b=b, top=top, h=h, off=2)),
+                       _tst(f'(上底＋下底)×高さ÷2。({top}＋{b})×{h}÷2＝{_tfmt((top + b) * h / 2)}。', _teq(f'({top}＋{b})×{h}÷2＝{_tfmt((top + b) * h / 2)}'))],
+                      fields=[('', _tfmt((top + b) * h / 2), 'cm²')], traps={str((top + b) * h): '÷2をわすれたね。', str(b * h): '下底だけを使ったね。上底もたそう。'}))
+    for d1, d2 in [(6, 8), (10, 5)]:
+        pr.append(_tP('rhombus', 2, f'対角線が{d1}cmと{d2}cmのひし形の面積は？', f'{_tfmt(d1 * d2 / 2)}cm²',
+                      [_tst('ひし形は、対角線を辺とする長方形の半分。', dict(type='shape', kind='rhombus', b=d1, h=d2)),
+                       _tst(f'対角線×対角線÷2。{d1}×{d2}÷2＝{_tfmt(d1 * d2 / 2)}。', _teq(f'{d1}×{d2}÷2＝{_tfmt(d1 * d2 / 2)}'))],
+                      fields=[('', _tfmt(d1 * d2 / 2), 'cm²')], traps={str(d1 * d2): '÷2をわすれたね。'}))
+    U.append(dict(id='g5_menseki', title='いろいろな面積', sub='三角形・平行四辺形・台形・ひし形', lesson=[
+        _tst('平行四辺形は、切って移すと長方形。面積＝底辺×高さ。高さは底辺に垂直な長さ。', dict(type='shape', kind='para', b=6, h=4, off=2)),
+        _tst('三角形は、同じ三角形2つで平行四辺形。面積＝底辺×高さ÷2。', dict(type='shape', kind='tri', b=6, h=4, off=2, double=1)),
+        _tst('台形＝(上底＋下底)×高さ÷2。ひし形＝対角線×対角線÷2。', dict(type='shape', kind='trap', b=7, top=3, h=4, off=2))], problems=pr))
+
+    # 9 割合と百分率 s5m46〜50
+    pr = []
+    for base, comp in [(20, 8), (50, 35), (40, 10)]:
+        r = comp / base
+        pr.append(_tP('ratio', 1, f'もとにする量が{base}、くらべる量が{comp}のとき、割合は？（小数で）', _tfmt(r),
+                      [_tst('割合＝くらべる量÷もとにする量。もとにする量を1とみたとき、いくつにあたるか。', dict(type='tape', parts=[[str(comp), comp, 1], ['', base - comp, 0]], total=f'もとにする量 {base}（1）')),
+                       _tst(f'{comp}÷{base}＝{_tfmt(r)}。', _teq(f'{comp}÷{base}＝{_tfmt(r)}'))],
+                      fields=[('', _tfmt(r), '')], traps={_tfmt(round(base / comp, 4)): 'わる順番が反対だね。くらべる量÷もとにする量だよ。'}))
+    for dec in [0.35, 0.8, 1.2]:
+        pr.append(_tP('pct', 1, f'{_tfmt(dec)}を百分率で表すと？', f'{_tfmt(round(dec * 100, 2))}%',
+                      [_tst('割合の1が100%。小数を100倍すると百分率。', _teq(f'{_tfmt(dec)}×100＝{_tfmt(round(dec * 100, 2))}%'))], fields=[('', _tfmt(round(dec * 100, 2)), '%')], traps={_tfmt(round(dec * 10, 2)): '10倍したね。百分率は100倍だよ。'}))
+    for base, p in [(800, 30), (1500, 20)]:
+        pr.append(_tP('comp', 2, f'{base}円の{p}%は何円？', f'{base * p // 100}円',
+                      [_tst(f'{p}%は{_tfmt(p / 100)}。くらべる量＝もとにする量×割合。', _teq(f'{base}×{_tfmt(p / 100)}＝{base * p // 100}'))], fields=[('', base * p // 100, '円')]))
+    for price, off in [(2000, 20), (1200, 25)]:
+        pr.append(_tP('sale', 3, f'{price}円の品物が{off}%引きです。いくらで買える？', f'{price * (100 - off) // 100}円',
+                      [_tst(f'{off}%引きは、もとの{100 - off}%で買えるということ。', dict(type='tape', parts=[[f'{100 - off}%', 100 - off, 0], [f'{off}%引き', off, 1]], total=f'{price}円（100%）')),
+                       _tst(f'{price}×{_tfmt((100 - off) / 100)}＝{price * (100 - off) // 100}円。', _teq(f'{price}×{_tfmt((100 - off) / 100)}＝{price * (100 - off) // 100}'))],
+                      fields=[('', price * (100 - off) // 100, '円')], traps={str(price * off // 100): '引かれる金がくを答えたね。買えるねだんは、のこりの方だよ。'}))
+    for comp, p in [(240, 40)]:
+        pr.append(_tP('base', 3, f'ある数の{p}%が{comp}です。ある数は？', str(comp * 100 // p),
+                      [_tst('もとにする量＝くらべる量÷割合。', _teq(f'{comp}÷{_tfmt(p / 100)}＝{comp * 100 // p}'))], fields=[('', comp * 100 // p, '')], traps={str(comp * p // 100): 'かけ算をしたね。もとにする量を求めるときは割合でわるよ。'}))
+    U.append(dict(id='g5_wariai', title='割合と百分率', sub='くらべる量・もとにする量', lesson=[
+        _tst('割合は、もとにする量を1とみたとき、くらべる量がどれだけにあたるか。', dict(type='tape', parts=[['8', 8, 1], ['', 12, 0]], total='もとにする量 20（1）')),
+        _tst('割合＝くらべる量÷もとにする量。8÷20＝0.4。', _teq('8÷20＝0.4')),
+        _tst('割合の1を100%と表すのが百分率。0.4＝40%。', _teq('0.4×100＝40%'))], problems=pr))
+
+    # 10 円周と正多角形 s5m54〜56
+    pr = []
+    for dd in [10, 6, 15]:
+        pr.append(_tP('circ', 1, f'直径{dd}cmの円の円周は？（円周率は3.14）', f'{_tfmt(round(dd * 3.14, 2))}cm',
+                      [_tst('円周は、直径のおよそ3.14倍。円周＝直径×3.14。', dict(type='circle', r=dd / 2, diameter=1)),
+                       _tst(f'{dd}×3.14＝{_tfmt(round(dd * 3.14, 2))}cm。', _teq(f'{dd}×3.14＝{_tfmt(round(dd * 3.14, 2))}'))],
+                      fields=[('', _tfmt(round(dd * 3.14, 2)), 'cm')], traps={_tfmt(round(dd / 2 * 3.14, 2)): '半径にかけたね。円周＝直径×3.14だよ。'}))
+    for r in [4, 7]:
+        pr.append(_tP('circr', 2, f'半径{r}cmの円の円周は？（3.14）', f'{_tfmt(round(r * 2 * 3.14, 2))}cm',
+                      [_tst('まず直径にする。半径×2。', _teq(f'{r}×2＝{2 * r}', f'{2 * r}×3.14＝{_tfmt(round(r * 2 * 3.14, 2))}'))], fields=[('', _tfmt(round(r * 2 * 3.14, 2)), 'cm')], traps={_tfmt(round(r * 3.14, 2)): '半径にかけたね。直径にしてからかけよう。'}))
+    for c in [31.4, 62.8]:
+        pr.append(_tP('back', 3, f'円周が{_tfmt(c)}cmの円の直径は？', f'{_tfmt(round(c / 3.14, 2))}cm',
+                      [_tst('直径＝円周÷3.14。', _teq(f'{_tfmt(c)}÷3.14＝{_tfmt(round(c / 3.14, 2))}'))], fields=[('', _tfmt(round(c / 3.14, 2)), 'cm')]))
+    for n in [6, 8]:
+        pr.append(_tP('center', 2, f'正{n}角形の中心のまわりの角を{n}等分すると、1つの角は何度？', f'{360 // n}度',
+                      [_tst('円の中心のまわりは360度。それを等分する。', dict(type='poly', n=n, center=1)),
+                       _tst(f'360÷{n}＝{360 // n}度。', _teq(f'360÷{n}＝{360 // n}'))], fields=[('', 360 // n, '度')]))
+    U.append(dict(id='g5_enshuu', title='円周と正多角形', sub='円周率3.14', lesson=[
+        _tst('辺の長さがみんな同じで、角の大きさもみんな同じ多角形が正多角形。円の中心のまわりを等分してかける。', dict(type='poly', n=6, center=1)),
+        _tst('円のまわりの長さが円周。どんな円でも、円周÷直径はおよそ3.14（円周率）。', dict(type='circle', r=5, diameter=1)),
+        _tst('円周＝直径×3.14。直径＝円周÷3.14。', _teq('10×3.14＝31.4'))], problems=pr))
+    return U
+
+
+def _g6_build():
+    from math import gcd
+    U = []
+    # 1 対称な図形 s6m12〜14
+    pr = []
+    pts = [[0, 1], [3, 2], [4, 5], [2, 7], [0, 8]]
+    for k, q, ch, a, t in [(0, '1本の直線で折ると、ぴったり重なる形を何という？', ['線対称な形', '点対称な形', '合同な形'], 0, ('c1', '点対称は、1つの点のまわりに180度回して重なる形だよ。')),
+                          (1, '1つの点のまわりに180度回すと、ぴったり重なる形を何という？', ['点対称な形', '線対称な形', '正多角形'], 0, ('c1', '線対称は、折って重なる形だよ。'))]:
+        pr.append(_tP('term', 1, q, ch[a], [_tst('線対称は折って重なる。点対称は180度回して重なる。', dict(type='sym', pts=pts))], choices=ch, answer=a, traps={t[0]: t[1]}))
+    for d_ in [3, 4, 2]:
+        pr.append(_tP('dist', 2, f'線対称な形で、対称の軸から点Aまでが{d_}cmです。Aに対応する点までは、軸から何cm？', f'{d_}cm',
+                      [_tst('対応する2つの点を結ぶ直線は、軸と垂直に交わり、軸からの長さは等しい。', dict(type='sym', pts=pts, mark=1 if d_ == 3 else 2 if d_ == 4 else 0)),
+                       _tst(f'だから{d_}cm。2点の間は{d_ * 2}cm。', None)],
+                      fields=[('', d_, 'cm')], traps={str(d_ * 2): '2点の間の長さを答えたね。軸からの長さは同じ{d}cmだよ。'.replace('{d}', str(d_))}))
+    for n, axes in [(4, 4), (5, 5), (6, 6)]:
+        pr.append(_tP('axes', 3, f'正{n}角形の対称の軸は何本？', f'{axes}本',
+                      [_tst('正多角形の対称の軸の数は、辺の数と同じ。', dict(type='poly', n=n, center=1))], fields=[('', axes, '本')]))
+    pr.append(_tP('point', 3, '正三角形は点対称な形？', 'いいえ', [_tst('180度回すと、頂点が下に来て重ならない。辺の数が偶数の正多角形が点対称。', dict(type='poly', n=3, center=1))],
+                  choices=['はい', 'いいえ'], answer=1, fixed=True, traps={'c0': '180度回すと、さかさまになって重ならないよ。'}))
+    U.append(dict(id='g6_taishou', title='対称な図形', sub='線対称・点対称', lesson=[
+        _tst('1本の直線（対称の軸）で折ると、ぴったり重なる形が線対称。', dict(type='sym', pts=pts)),
+        _tst('対応する点を結ぶ線は、軸と垂直。軸から両方までの長さは等しい。', dict(type='sym', pts=pts, mark=1)),
+        _tst('1つの点（対称の中心）のまわりに180度回して重なる形が点対称。', dict(type='poly', n=6, center=1))], problems=pr))
+
+    # 2 文字と式 s6m3・4
+    pr = []
+    for x, k in [(6, 80), (9, 120)]:
+        pr.append(_tP('val', 1, f'1こ{k}円のパンをx こ買ったときの代金は、{k}×x円。xが{x}のときの代金は？', f'{k * x}円',
+                      [_tst('xに数をあてはめる。', _teq(f'{k}×x', f'＝{k}×{x}', f'＝{k * x}'))], fields=[('', k * x, '円')]))
+    for x, a, tot in [(7, 5, 40), (12, 8, 100)]:
+        pr.append(_tP('solve', 2, f'x×{a}＝{x * a}のxは？' if tot else '', str(x),
+                      [_tst('かけ算の逆はわり算。', _teq(f'x×{a}＝{x * a}', f'x＝{x * a}÷{a}', f'x＝{x}'))], fields=[('x＝', x, '')], traps={str(x * a * a): f'かけてしまったね。xを求めるには{a}でわろう。'}))
+    for x, a in [(15, 27), (38, 50)]:
+        pr.append(_tP('solve2', 2, f'x＋{a}＝{x + a}のxは？', str(x),
+                      [_tst('たし算の逆はひき算。', _teq(f'x＝{x + a}−{a}', f'x＝{x}'))], fields=[('x＝', x, '')], traps={str(x + 2 * a): f'たしてしまったね。{a}をひこう。'}))
+    for b, h in [(8, 5)]:
+        pr.append(_tP('form', 3, f'底辺x cm・高さ{h}cmの三角形の面積が20cm²です。xは？', f'{40 // h}cm',
+                      [_tst('式にすると x×5÷2＝20。', _teq('x×5÷2＝20', 'x×5＝40', 'x＝8'))], fields=[('x＝', 40 // h, 'cm')], traps={'4': '÷2をもどすのをわすれたね。まず20×2＝40。'}))
+    U.append(dict(id='g6_moji', title='文字と式', sub='xを使った式', lesson=[
+        _tst('わからない数や、いろいろかわる数を、xやaなどの文字で表す。', _teq('1こ80円のパンx こ', '代金＝80×x')),
+        _tst('xに数をあてはめると、そのときの答えが出る。', _teq('x＝6のとき', '80×6＝480')),
+        _tst('xを求めるときは、逆の計算をする。', _teq('x×5＝35', 'x＝35÷5＝7'))], problems=pr))
+
+    # 3 分数のかけ算 s6m5〜7
+    pr = []
+    for a, b, c, d in [(2, 3, 4, 5), (3, 4, 2, 9), (5, 6, 3, 10), (4, 7, 7, 8)]:
+        n, m = a * c, b * d
+        g = gcd(n, m)
+        pr.append(_tP('mul', 1, f'{a}/{b}×{c}/{d}＝□/○', f'{n // g}/{m // g}',
+                      [_tst('分母どうし、分子どうしをかける。とちゅうで約分すると楽。', _teq(f'{a}/{b}×{c}/{d}', f'＝({a}×{c})/({b}×{d})', f'＝{n}/{m}' + (f'＝{n // g}/{m // g}' if g > 1 else ''))),
+                       _tst('面積図で、たて{a}/{b}・横{c}/{d}の部分が答え。'.format(a=a, b=b, c=c, d=d), dict(type='grid', w=d, h=b, lw=False, split=None))],
+                      fields=[('分子', n // g, ''), ('分母', m // g, '')], traps={f'{n},{m}' if g > 1 else 'x': '約分しわすれたね。', f'{a * d},{b * c}': '分数のわり算と同じように、ひっくり返してかけたね。かけ算はそのままかけるよ。'}))
+    for a, b, k in [(3, 8, 4), (2, 9, 6)]:
+        n, m = a * k, b
+        g = gcd(n, m)
+        pr.append(_tP('int', 2, f'{a}/{b}×{k}＝□/○', f'{n // g}/{m // g}',
+                      [_tst('整数は分母1の分数とみる。分子にかける。', _teq(f'{a}/{b}×{k}/1＝{n}/{m}' + (f'＝{n // g}/{m // g}' if g > 1 else '')))],
+                      fields=[('分子', n // g, ''), ('分母', m // g, '')], traps={f'{a},{b * k}': '分母にかけたね。整数は分子にかけるよ。'}))
+    for a, b in [(3, 5), (7, 4)]:
+        pr.append(_tP('recip', 3, f'{a}/{b}の逆数は？', f'{b}/{a}',
+                      [_tst('かけて1になる数が逆数。分母と分子を入れかえる。', _teq(f'{a}/{b}×{b}/{a}＝1'))], fields=[('分子', b, ''), ('分母', a, '')]))
+    U.append(dict(id='g6_bunkake', title='分数のかけ算', sub='分母どうし・分子どうし', lesson=[
+        _tst('分数×分数は、分母どうし・分子どうしをかける。', _teq('2/3×4/5＝8/15')),
+        _tst('面積図で見ると、1を縦3つ・横5つに分けた8つ分。', dict(type='grid', w=5, h=3, lw=False)),
+        _tst('とちゅうで約分すると計算が楽になる。かけて1になる数を逆数という。', _teq('3/4×2/9＝1/6', '3/5の逆数は5/3'))], problems=pr))
+
+    # 4 分数のわり算 s6m8〜11
+    pr = []
+    for a, b, c, d in [(2, 3, 4, 5), (3, 4, 9, 10), (5, 6, 5, 12), (4, 9, 2, 3)]:
+        n, m = a * d, b * c
+        g = gcd(n, m)
+        pr.append(_tP('div', 1, f'{a}/{b}÷{c}/{d}＝□/○', f'{n // g}/{m // g}',
+                      [_tst('わる数の逆数をかける。', _teq(f'{a}/{b}÷{c}/{d}', f'＝{a}/{b}×{d}/{c}', f'＝{n}/{m}' + (f'＝{n // g}/{m // g}' if g > 1 else ''))),
+                       _tst('1より小さい数でわると、答えはもとより大きくなる。' if c < d else '確かめ：答え×わる数＝わられる数。', None)],
+                      fields=[('分子', n // g, ''), ('分母', m // g, '')], traps={f'{a * c},{b * d}' if (a * c, b * d) != (n, m) else 'x': 'そのままかけたね。わり算は、わる数をひっくり返してかけるよ。', f'{n},{m}' if g > 1 else 'y': '約分しわすれたね。'}))
+    for a, b, k in [(6, 7, 3), (8, 9, 4)]:
+        n, m = a, b * k
+        g = gcd(n, m)
+        pr.append(_tP('int', 2, f'{a}/{b}÷{k}＝□/○', f'{n // g}/{m // g}',
+                      [_tst('整数でわるときは、分母にかける（÷{k}は×1/{k}）。'.format(k=k), _teq(f'{a}/{b}×1/{k}＝{n}/{m}' + (f'＝{n // g}/{m // g}' if g > 1 else '')))],
+                      fields=[('分子', n // g, ''), ('分母', m // g, '')], traps={f'{a * k},{b}' if gcd(a * k, b) == 1 else 'x': 'かけ算をしたね。わり算は分母にかけるよ。'}))
+    for meter, kg_n, kg_d in [(3, 1, 2)]:
+        pr.append(_tP('word', 3, '3/4mで1/2kgのぼうがあります。このぼう1mの重さは何kg？', '2/3kg',
+                      [_tst('1mあたりは、重さ÷長さ。', _teq('1/2÷3/4', '＝1/2×4/3', '＝4/6＝2/3'))], fields=[('分子', 2, ''), ('分母', 3, '')], traps={'3,8': '長さ×重さをしたね。1mあたりは、重さ÷長さだよ。'}))
+    U.append(dict(id='g6_bunwari', title='分数のわり算', sub='逆数をかける', lesson=[
+        _tst('分数のわり算は、わる数の逆数をかける。', _teq('2/3÷4/5', '＝2/3×5/4', '＝10/12＝5/6')),
+        _tst('なぜ？ わる数を1にするため、わる数とわられる数に、わる数の逆数をかけているから。', _teq('(2/3×5/4)÷(4/5×5/4)', '＝(2/3×5/4)÷1')),
+        _tst('1より小さい数でわると、答えはもとの数より大きくなる。', _teq('1÷1/2＝2'))], problems=pr))
+
+    # 5 比 s6m15〜17
+    pr = []
+    for a, b in [(12, 18), (20, 8), (15, 25), (0.6, 0.9)]:
+        if isinstance(a, float):
+            ia, ib = round(a * 10), round(b * 10)
+        else:
+            ia, ib = a, b
+        g = gcd(ia, ib)
+        pr.append(_tP('simp', 1, f'{_tfmt(a)}：{_tfmt(b)}をかんたんな比にしよう。', f'{ia // g}：{ib // g}',
+                      [_tst('両方に同じ数をかけても、わっても、等しい比。' + ('まず10倍して整数にする。' if isinstance(a, float) else ''), _teq(*([f'{_tfmt(a)}：{_tfmt(b)}＝{ia}：{ib}'] if isinstance(a, float) else []), f'{ia}÷{g}＝{ia // g}、{ib}÷{g}＝{ib // g}')),
+                       _tst(f'答えは{ia // g}：{ib // g}。', None)],
+                      fields=[('', ia // g, '：'), ('', ib // g, '')], traps={f'{ia // 2},{ib // 2}' if g not in (1, 2) else 'x': 'まだ同じ数でわれるよ。最大公約数でわろう。'}))
+    for a, b, x in [(3, 5, 12), (2, 7, 10)]:
+        pr.append(_tP('find', 2, f'{a}：{b}＝{x}：□', str(x // a * b),
+                      [_tst(f'{a}が{x}になったのは{x // a}倍。だから{b}も{x // a}倍。', _teq(f'{a}×{x // a}＝{x}', f'{b}×{x // a}＝{x // a * b}'))], fields=[('', x // a * b, '')], traps={str(x + b - a): 'たし算でふやしたね。比はかけ算で同じ倍にするよ。'}))
+    for tot, a, b in [(40, 3, 5), (36, 4, 5)]:
+        pr.append(_tP('split', 3, f'{tot}まいの色紙を、姉と妹で{a}：{b}に分けます。姉は何まい？', f'{tot * a // (a + b)}まい',
+                      [_tst(f'全体を{a}＋{b}＝{a + b}とみる。姉はそのうちの{a}。', dict(type='tape', parts=[[f'姉 {a}', a, 1], [f'妹 {b}', b, 0]], total=f'{tot}まい（{a + b}）')),
+                       _tst(f'{tot}÷{a + b}×{a}＝{tot * a // (a + b)}まい。', _teq(f'{tot}÷{a + b}＝{tot // (a + b)}（1つ分）', f'{tot // (a + b)}×{a}＝{tot * a // (a + b)}'))],
+                      fields=[('', tot * a // (a + b), 'まい')], traps={str(tot // a): '比の数でそのままわったね。全体を（姉＋妹）に分けて考えよう。'}))
+    for a, b in [(3, 4), (5, 8)]:
+        pr.append(_tP('value', 2, f'{a}：{b}の比の値は？（分数で）', f'{a}/{b}', [_tst('比の値＝前の数÷後ろの数。', _teq(f'{a}÷{b}＝{a}/{b}'))], fields=[('分子', a, ''), ('分母', b, '')], traps={f'{b},{a}': '前÷後ろだよ。'}))
+    U.append(dict(id='g6_hi', title='比', sub='等しい比・比で分ける', lesson=[
+        _tst('2つの量の割合を「3：5」のように表すのが比。比の値は3÷5＝3/5。', dict(type='tape', parts=[['3', 3, 1], ['5', 5, 0]])),
+        _tst('両方に同じ数をかけても、わっても、等しい比。いちばん小さい整数の比にするのが、かんたんにすること。', _teq('12：18＝2：3')),
+        _tst('全体を比で分けるときは、全体を（前＋後ろ）とみる。', _teq('40を3：5に分ける', '40÷8＝5', '5×3＝15'))], problems=pr))
+
+    # 6 拡大図と縮図 s6m18〜20
+    pr = []
+    for s, k in [(3, 2), (4, 3), (5, 2)]:
+        pr.append(_tP('scale', 1, f'辺が{s}cmの三角形の{k}倍の拡大図では、その辺は何cm？', f'{s * k}cm',
+                      [_tst('拡大図は、すべての辺を同じ倍にする。角の大きさはかわらない。', dict(type='tri', sides=[s * k, s * k, s * k])), _tst(f'{s}×{k}＝{s * k}。', _teq(f'{s}×{k}＝{s * k}'))],
+                      fields=[('', s * k, 'cm')], traps={str(s + k): 'たし算をしたね。拡大図はかけ算だよ。'}))
+    for ang in [50, 72]:
+        pr.append(_tP('angle', 2, f'もとの図形の角が{ang}度のとき、2倍の拡大図の角は？', f'{ang}度',
+                      [_tst('拡大図・縮図では、角の大きさはかわらない。', None)], fields=[('', ang, '度')], traps={str(ang * 2): '角も2倍にしたね。角の大きさはそのままだよ。'}))
+    for cm, sc in [(4, 25000), (6, 50000)]:
+        pr.append(_tP('map', 3, f'1/{sc}の縮図で{cm}cmの長さは、実際には何m？', f'{cm * sc // 100}m',
+                      [_tst(f'実際の長さは縮図の{sc}倍。', _teq(f'{cm}×{sc}＝{cm * sc}cm', f'{cm * sc}cm＝{cm * sc // 100}m'))], fields=[('', cm * sc // 100, 'm')], traps={str(cm * sc): 'cmのままだね。100cmで1mだよ。'}))
+    U.append(dict(id='g6_kakudai', title='拡大図と縮図', sub='同じ形・ちがう大きさ', lesson=[
+        _tst('形を変えずに大きくした図が拡大図、小さくした図が縮図。辺の長さはすべて同じ倍。', dict(type='tri', sides=[3, 4, 5])),
+        _tst('角の大きさはかわらない。', _teq('辺は2倍、角はそのまま')),
+        _tst('地図の1/25000は、実際の長さを25000分の1にしたということ。', _teq('4cm×25000＝100000cm＝1km'))], problems=pr))
+
+    # 7 円の面積 s6m1・2
+    pr = []
+    for r in [3, 5, 10]:
+        pr.append(_tP('area', 1, f'半径{r}cmの円の面積は？（3.14）', f'{_tfmt(round(r * r * 3.14, 2))}cm²',
+                      [_tst('円を細かく切って並べかえると、たて半径・横（円周の半分）の長方形に近づく。', dict(type='circle', r=r, many=1)),
+                       _tst(f'円の面積＝半径×半径×3.14。{r}×{r}×3.14＝{_tfmt(round(r * r * 3.14, 2))}。', _teq(f'{r}×{r}×3.14＝{_tfmt(round(r * r * 3.14, 2))}'))],
+                      fields=[('', _tfmt(round(r * r * 3.14, 2)), 'cm²')], traps={_tfmt(round(2 * r * 3.14, 2)): '円周を求めたね。面積は半径×半径×3.14だよ。', _tfmt(round(r * 2 * r * 2 * 3.14, 2)): '直径×直径にしたね。半径×半径だよ。'}))
+    for dd in [8, 12]:
+        pr.append(_tP('diam', 2, f'直径{dd}cmの円の面積は？（3.14）', f'{_tfmt(round((dd / 2) ** 2 * 3.14, 2))}cm²',
+                      [_tst('まず半径にする。', _teq(f'{dd}÷2＝{dd // 2}', f'{dd // 2}×{dd // 2}×3.14＝{_tfmt(round((dd / 2) ** 2 * 3.14, 2))}'))], fields=[('', _tfmt(round((dd / 2) ** 2 * 3.14, 2)), 'cm²')], traps={_tfmt(round(dd * dd * 3.14, 2)): '直径のままかけたね。半径にしてからかけよう。'}))
+    for r in [4, 6]:
+        pr.append(_tP('half', 3, f'半径{r}cmの半円の面積は？（3.14）', f'{_tfmt(round(r * r * 3.14 / 2, 2))}cm²',
+                      [_tst('円の面積の半分。', _teq(f'{r}×{r}×3.14÷2＝{_tfmt(round(r * r * 3.14 / 2, 2))}'))], fields=[('', _tfmt(round(r * r * 3.14 / 2, 2)), 'cm²')]))
+    U.append(dict(id='g6_enmenseki', title='円の面積', sub='半径×半径×3.14', lesson=[
+        _tst('円を細かい扇形に切って、互いちがいに並べると、長方形に近づく。', dict(type='circle', r=5, many=1)),
+        _tst('その長方形のたては半径、横は円周の半分（半径×3.14）。', _teq('たて：半径', '横：直径×3.14÷2＝半径×3.14')),
+        _tst('だから円の面積＝半径×半径×3.14。', _teq('5×5×3.14＝78.5cm²'))], problems=pr))
+
+    # 8 角柱と円柱の体積 s6m26・27
+    pr = []
+    for a, b, h in [(4, 3, 6), (5, 6, 10)]:
+        pr.append(_tP('tri', 1, f'底面が、底辺{a}cm・高さ{b}cmの三角形で、高さ{h}cmの三角柱の体積は？', f'{_tfmt(a * b / 2 * h)}cm³',
+                      [_tst('角柱・円柱の体積＝底面積×高さ。', _teq(f'底面積：{a}×{b}÷2＝{_tfmt(a * b / 2)}', f'{_tfmt(a * b / 2)}×{h}＝{_tfmt(a * b / 2 * h)}'))],
+                      fields=[('', _tfmt(a * b / 2 * h), 'cm³')], traps={str(a * b * h): '底面の三角形の÷2をわすれたね。'}))
+    for r, h in [(2, 5), (3, 10)]:
+        pr.append(_tP('cyl', 2, f'半径{r}cm・高さ{h}cmの円柱の体積は？（3.14）', f'{_tfmt(round(r * r * 3.14 * h, 2))}cm³',
+                      [_tst('底面積（円）×高さ。', _teq(f'{r}×{r}×3.14＝{_tfmt(round(r * r * 3.14, 2))}', f'{_tfmt(round(r * r * 3.14, 2))}×{h}＝{_tfmt(round(r * r * 3.14 * h, 2))}'))],
+                      fields=[('', _tfmt(round(r * r * 3.14 * h, 2)), 'cm³')], traps={_tfmt(round(2 * r * 3.14 * h, 2)): '底面の円周を使ったね。底面積は半径×半径×3.14だよ。'}))
+    for S, h in [(15, 8), (24, 5)]:
+        pr.append(_tP('base', 1, f'底面積{S}cm²・高さ{h}cmの四角柱の体積は？', f'{S * h}cm³', [_tst('底面積×高さ。', _teq(f'{S}×{h}＝{S * h}'))], fields=[('', S * h, 'cm³')], traps={str(S + h): 'たし算をしたね。'}))
+    U.append(dict(id='g6_kakuchuu', title='角柱と円柱の体積', sub='底面積×高さ', lesson=[
+        _tst('角柱や円柱は、底面と同じ形が高さの分だけ積み重なった立体。', dict(type='box', a=5, b=3, c=4, layers=1)),
+        _tst('だから体積＝底面積×高さ。直方体のたて×横×高さも同じ考え方。', _teq('体積＝底面積×高さ')),
+        _tst('円柱なら、底面積は半径×半径×3.14。', _teq('2×2×3.14×5＝62.8cm³'))], problems=pr))
+
+    # 9 比例と反比例 s6m28〜34
+    pr = []
+    for k, x in [(3, 7), (5, 8), (80, 6)]:
+        pr.append(_tP('prop', 1, f'yがxに比例し、y＝{k}×xです。xが{x}のときyは？', str(k * x),
+                      [_tst('比例：xが2倍、3倍になると、yも2倍、3倍。y＝決まった数×x。', dict(type='graph', pts=[[i, k * i] for i in range(0, 6)], line=1, xmax=5, ymax=k * 5, xs=1, ys=k * 5 // 5 or 1)),
+                       _tst(f'{k}×{x}＝{k * x}。', _teq(f'y＝{k}×{x}＝{k * x}'))],
+                      fields=[('y＝', k * x, '')]))
+    for x1, y1, x2 in [(2, 6, 5), (4, 10, 6)]:
+        k = y1 / x1
+        pr.append(_tP('find', 2, f'yはxに比例します。xが{x1}のときyは{y1}。xが{x2}のときyは？', _tfmt(k * x2),
+                      [_tst('きまった数＝y÷x を先に求める。', dict(type='table', rows=[['x', str(x1), str(x2)], ['y', str(y1), '?']])),
+                       _tst(f'{y1}÷{x1}＝{_tfmt(k)}。y＝{_tfmt(k)}×{x2}＝{_tfmt(k * x2)}。', _teq(f'{y1}÷{x1}＝{_tfmt(k)}', f'{_tfmt(k)}×{x2}＝{_tfmt(k * x2)}'))],
+                      fields=[('y＝', _tfmt(k * x2), '')], traps={str(y1 + x2 - x1): 'ふえた分をたしたね。比例は「倍」で変わるよ。'}))
+    for k, x in [(24, 3), (36, 4), (60, 5)]:
+        pr.append(_tP('inv', 2, f'yがxに反比例し、x×y＝{k}です。xが{x}のときyは？', str(k // x),
+                      [_tst('反比例：xが2倍、3倍になると、yは1/2、1/3。x×yがいつも同じ。', dict(type='graph', pts=[[i, k / i] for i in range(1, 7)], line=1, xmax=6, ymax=k, xs=1, ys=max(1, k // 4))),
+                       _tst(f'y＝{k}÷{x}＝{k // x}。', _teq(f'y＝{k}÷{x}＝{k // x}'))],
+                      fields=[('y＝', k // x, '')], traps={str(k * x): 'かけ算をしたね。反比例は y＝きまった数÷x だよ。'}))
+    for kind, ans, q in [('prop', 0, '1本60円のえんぴつの本数と代金の関係は？'), ('inv', 1, '面積24cm²の長方形の、たてと横の関係は？'), ('none', 2, '年れいと身長の関係は？')]:
+        pr.append(_tP('which', 3, q, ['比例', '反比例', 'どちらでもない'][ans],
+                      [_tst('xが2倍のときyも2倍なら比例、1/2なら反比例。どちらでもないものもある。', None)],
+                      choices=['比例', '反比例', 'どちらでもない'], answer=ans, fixed=True))
+    U.append(dict(id='g6_hirei', title='比例と反比例', sub='y＝決まった数×x', lesson=[
+        _tst('xが2倍、3倍になると、yも2倍、3倍になる関係が比例。グラフは0を通る直線。', dict(type='graph', pts=[[i, 3 * i] for i in range(0, 6)], line=1, xmax=5, ymax=15, xs=1, ys=3)),
+        _tst('xが2倍、3倍になると、yは1/2、1/3になるのが反比例。x×yがいつも同じ。', dict(type='graph', pts=[[i, 12 / i] for i in range(1, 7)], line=1, xmax=6, ymax=12, xs=1, ys=3)),
+        _tst('比例の式は y＝きまった数×x、反比例の式は y＝きまった数÷x。', _teq('y＝3×x', 'y＝12÷x'))], problems=pr))
+
+    # 10 並べ方と組み合わせ方 s6m37〜40
+    pr = []
+    for n in [3, 4]:
+        tot = 1
+        for i in range(1, n + 1):
+            tot *= i
+        pr.append(_tP('perm', 1, f'{n}人が1列にならぶならび方は何通り？', f'{tot}通り',
+                      [_tst('1番目は' + f'{n}通り、2番目は{n - 1}通り…と、樹形図のようにへっていく。', _teq('×'.join(str(i) for i in range(n, 0, -1)) + f'＝{tot}'))],
+                      fields=[('', tot, '通り')], traps={str(n * n): f'同じ人を2回えらんだね。1人ならんだら、のこりは{n - 1}人だよ。'}))
+    for n in [4, 5]:
+        pr.append(_tP('pair2', 2, f'{n}チームで、どのチームとも1回ずつ試合をします。試合は全部で何試合？', f'{n * (n - 1) // 2}試合',
+                      [_tst('A対BとB対Aは同じ試合。表にして、半分だけ数える。', dict(type='table', rows=[[''] + [chr(65 + i) for i in range(n)]] + [[chr(65 + i)] + ['×' if i == j else ('○' if j > i else '') for j in range(n)] for i in range(n)])),
+                       _tst(f'{n}×{n - 1}÷2＝{n * (n - 1) // 2}。', _teq(f'{n}×{n - 1}÷2＝{n * (n - 1) // 2}'))],
+                      fields=[('', n * (n - 1) // 2, '試合')], traps={str(n * (n - 1)): 'A対BとB対Aを両方数えたね。同じ試合なので半分だよ。'}))
+    for n in [3, 4]:
+        pr.append(_tP('pick2', 3, f'{n}まいのカード（1〜{n}）から2まいを取り出して、2けたの数をつくります。何通り？', f'{n * (n - 1)}通り',
+                      [_tst('十の位が' + f'{n}通り、一の位は残りの{n - 1}通り。', _teq(f'{n}×{n - 1}＝{n * (n - 1)}'))], fields=[('', n * (n - 1), '通り')], traps={str(n * (n - 1) // 2): '組み合わせと同じに半分にしたね。12と21はちがう数なので、ならべ方だよ。'}))
+    U.append(dict(id='g6_narabe', title='並べ方と組み合わせ方', sub='樹形図・表', lesson=[
+        _tst('ならべ方は、1番目・2番目…と順に、えらべる数をかけていく（樹形図）。', _teq('3人：3×2×1＝6通り')),
+        _tst('組み合わせ方は、順番を考えない。A・BとB・Aは同じなので、表で半分だけ数える。', dict(type='table', rows=[['', 'A', 'B', 'C', 'D'], ['A', '×', '○', '○', '○'], ['B', '', '×', '○', '○'], ['C', '', '', '×', '○'], ['D', '', '', '', '×']])),
+        _tst('ならべ方か組み合わせ方か、まず「順番が関係あるか」を考える。', None)], problems=pr))
+
+    # 11 データの調べ方 s6m35・36
+    pr = []
+    for vals in [[3, 5, 5, 6, 7, 8, 8, 8, 9], [10, 12, 12, 13, 15, 15, 15, 18]]:
+        s = sorted(vals)
+        mode = max(set(s), key=s.count)
+        n = len(s)
+        med = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+        mean = sum(s) / n
+        pr.append(_tP('mode', 1, f'{"・".join(map(str, vals))}の最頻値（いちばん多い値）は？', str(mode),
+                      [_tst('ドットプロットで、いちばん高く積まれた値が最頻値。', dict(type='dotplot', vals=vals, hl=mode))], fields=[('', mode, '')]))
+        pr.append(_tP('med', 2, f'{"・".join(map(str, vals))}の中央値は？', _tfmt(med),
+                      [_tst('小さい順にならべて、真ん中の値。こ数が偶数なら真ん中2つの平均。', _teq('・'.join(map(str, s)), f'中央値＝{_tfmt(med)}'))],
+                      fields=[('', _tfmt(med), '')], traps={_tfmt(round(mean, 2)): '平均を求めたね。中央値は、ならべた真ん中の値だよ。'}))
+        pr.append(_tP('mean', 2, f'{"・".join(map(str, vals))}の平均値は？（わりきれないときは小数第1位まで）', _tfmt(round(mean, 1)),
+                      [_tst('平均値＝合計÷こ数。', _teq(f'{sum(s)}÷{n}＝{_tfmt(round(mean, 1))}'))], fields=[('', _tfmt(round(mean, 1)), '')]))
+    U.append(dict(id='g6_data', title='データの調べ方', sub='平均値・中央値・最頻値', lesson=[
+        _tst('データをドットプロットにすると、ちらばりのようすがわかる。', dict(type='dotplot', vals=[3, 5, 5, 6, 7, 8, 8, 8, 9])),
+        _tst('いちばん多い値が最頻値、小さい順にならべた真ん中が中央値。', _teq('最頻値：8', '中央値：7')),
+        _tst('平均値は合計÷こ数。3つの代表値は、ちがう値になることがある。', _teq('平均値：59÷9＝6.6…'))], problems=pr))
+    return U
+
+
 G3_RUBY_D = {**_TEACH_RUBY_D, **_ruby_load('''{時|じ}
 {時間|じかん}
 {時|と}きの
@@ -7605,6 +8589,8 @@ def _g3_scene(sc):
         sc['parts'] = [[_g3_r(p[0]), p[1], p[2]] for p in sc['parts']]
     if sc.get('names'):
         sc['names'] = [_g3_r(x) for x in sc['names']]
+    if isinstance(sc.get('rows'), list):
+        sc['rows'] = [[_g3_r(x) for x in r] for r in sc['rows']]
     return sc
 
 
@@ -7613,7 +8599,9 @@ G3_MISSING = set()
 
 def _g3_units():
     units = []
-    for u in _g3_build():
+    for grade, build in (('小3', _g3_build), ('小4', _g4_build), ('小5', _g5_build), ('小6', _g6_build)):
+      for u in build():
+        u = dict(u, grade=grade)
         u = dict(u, title=_g3_r(u['title']), sub=_g3_r(u['sub']),
                  lesson=[dict(text=_g3_r(s['text']), scene=_g3_scene(s['scene'])) for s in u['lesson']])
         probs = []
@@ -7634,7 +8622,7 @@ def _g3_units():
 G3_UNITS = _g3_units()
 G3_CSS = ('.g3{padding-bottom:12px}.g3 h2{margin:6px 0 10px}.g3top{display:flex;justify-content:space-between;align-items:center;gap:8px}'
           '.g3badge{font-size:12px;background:#fff1c2;color:#6a4a00;border-radius:999px;padding:3px 10px}'
-          '.g3lead{line-height:2;color:#24443d}.g3units{display:grid;grid-template-columns:1fr 1fr;gap:10px}'
+          '.g3lead{line-height:2;color:#24443d}.g3grades{display:flex;gap:8px;margin:0 0 12px}.g3grades button{flex:1;font-size:18px;padding:8px 0;border-radius:12px}.g3grades .on{background:#2e7d6b;color:#fff}.g3tbl{border-collapse:collapse;margin:0 auto;font-size:15px}.g3tbl th,.g3tbl td{border:1px solid #9cc;padding:4px 8px;text-align:center;line-height:1.9}.g3tbl th{background:#eef7f3}.g3tbl td.hl{background:#fff1c2}.g3units{display:grid;grid-template-columns:1fr 1fr;gap:10px}'
           '.g3unit{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:12px;border-radius:14px;border:1px solid #cfe3dc;background:#fff;line-height:1.9}'
           '.g3unit b{font-size:17px}.g3unit span{font-size:13px;color:#4f6d65}.g3unit em{font-style:normal;font-size:12px;color:#2e7d6b}'
           '.g3tabs{display:flex;gap:6px;margin-bottom:8px}.g3tabs button{flex:1;border-radius:10px}.g3tabs .on{background:#2e7d6b;color:#fff}'
@@ -7665,7 +8653,7 @@ def _g3_frontend(frontend):
     js = 'const G3_UNITS=' + _json.dumps(G3_UNITS, ensure_ascii=False) + ';\n' + G3_JS
     patches = [
         ('<button class="mode" id="examStudy" data-nav="study11">',
-         '<button class="mode" id="g3Test" data-nav="g3test"><strong>テスト</strong><span><ruby>試験<rt>しけん</rt></ruby><ruby>運用<rt>うんよう</rt></ruby>・<ruby>小<rt>しょう</rt></ruby>3の<ruby>単元<rt>たんげん</rt></ruby></span></button><button class="mode" id="examStudy" data-nav="study11">'),
+         '<button class="mode" id="g3Test" data-nav="g3test"><strong>テスト</strong><span><ruby>試験<rt>しけん</rt></ruby><ruby>運用<rt>うんよう</rt></ruby>・<ruby>小<rt>しょう</rt></ruby>3〜6の<ruby>単元<rt>たんげん</rt></ruby></span></button><button class="mode" id="examStudy" data-nav="study11">'),
         ("function navigate(v){", js + "\nfunction navigate(v){if(v==='g3test')g3test.reset();"),
         ("else if(view==='study11'){study11.show(app)}", "else if(view==='g3test'){g3test.show(app)}else if(view==='study11'){study11.show(app)}"),
         ('</head>', '<style>' + G3_CSS + '</style></head>'),
@@ -7674,7 +8662,135 @@ def _g3_frontend(frontend):
         if frontend.count(before) != 1:
             raise RuntimeError('g3 test patch target changed: ' + before[:60])
         frontend = frontend.replace(before, after, 1)
-    return frontend.replace('>ver.54</div></main>', '>ver.57</div></main>')
+    return frontend.replace('>ver.54</div></main>', '>ver.58</div></main>')
+
+
+# 2026-12-21：まちがえた直後に「テスト」の該当単元で復習する。
+# ・問題の family ごとに、理解の土台になるテストの単元を対応させる（CM_REVIEW_UNITS）。
+# ・考え方のまちがい（計算のうっかり＝答えに近い数・準中級の「計算を見直そう」以外）のときだけ、答え合わせの下に復習ボタンを出す。
+#   押すと、その場（問題の下）でテストの単元（まなぶ→問題）を開き、閉じると元の問題にもどる。
+# ・同じまちがいは、みまもりの「親と学習しようリスト」（cm_parent_study）に入れる（同期のときにサーバーで登録。もう一度まちがえたら開き直す）。
+CM_REVIEW_UNITS = {
+    'equal_sides': 'g3_sankaku', 'right_corner': 'g3_sankaku', 'closed_shape': 'g3_sankaku',
+    'diameter': 'g3_en', 'equal_radii': 'g3_en', 'circle_chain': 'g3_en', 'sphere_slice': 'g3_en',
+    'perimeter': 'g4_menseki', 'lshape_area': 'g4_menseki', 'tile_compare': 'g4_menseki', 'tiles': 'g4_menseki', 'frame': 'g4_menseki',
+    'step_outline': 'g4_menseki', 'notch': 'g4_menseki', 'bridge_rect': 'g4_menseki', 'bridge_grid': 'g4_menseki',
+    'bridge_intro_metre': 'g4_menseki', 'bridge_intro_centi': 'g4_menseki', 'bridge_intro_edge': 'g4_menseki',
+    'rectangle_test': 'g4_shikaku', 'box_parts': 'g4_hako', 'cube_net': 'g4_hako', 'net': 'g4_hako',
+    'bridge_turn': 'g4_kaku', 'bridge_straight': 'g4_kaku', 'bridge_intro_angle': 'g4_kaku', 'bridge_intro_equal': 'g4_kaku', 'turn': 'g4_kaku',
+    'blocks': 'g5_taiseki', 'layers': 'g5_taiseki', 'volume': 'g5_taiseki', 'net_volume': 'g5_taiseki',
+    'triangle_area': 'g5_menseki', 'parallelogram': 'g5_menseki', 'trapezoid': 'g5_menseki', 'diagonal_half': 'g5_menseki', 'diamond': 'g5_menseki',
+    'bridge_tri_half': 'g5_menseki', 'bridge_para': 'g5_menseki', 'bridge_intro_height': 'g5_menseki', 'bridge_intro_base': 'g5_menseki', 'bridge_intro_half': 'g5_menseki',
+    'isosceles_angle': 'g5_kaku', 'pentagon': 'g5_kaku', 'match': 'g5_kaku', 'bridge_tri_sum': 'g5_kaku', 'bridge_poly_sum': 'g5_kaku',
+    'bridge_congruent': 'g5_kaku', 'bridge_intro_same': 'g5_kaku', 'bridge_intro_diagonal': 'g4_shikaku',
+    'sector': 'g6_enmenseki', 'circle_difference': 'g6_enmenseki', 'cylinder': 'g6_kakuchuu', 'prism': 'g6_kakuchuu',
+    'similarity': 'g6_kakudai', 'same_height': 'g6_hi', 'fold_match': 'g6_taishou', 'grid_reflect': 'g6_taishou', 'grid_turn': 'g6_taishou', 'fold': 'g6_taishou',
+    'bridge_times': 'g3_bai', 'bridge_intro_ratio': 'g3_bai',
+    'story_times': 'g3_jikan', 'story_groups': 'g3_kakezan', 'story_share': 'g3_warizan', 'story_measure': 'g3_nagasa',
+    'story_reverse': 'g3_shiki', 'story_money': 'g3_hissan', 'trial_combination': 'g6_narabe',
+}
+_G3_BY_ID = {u['id']: u for u in G3_UNITS}
+assert all(v in _G3_BY_ID for v in CM_REVIEW_UNITS.values())
+
+
+def _review_plain(text):
+    return _ruby_plain(str(text or '')).strip()
+
+
+def cm_review_rows(profile, marks):
+    """端末から届いた復習の印を、cm_parent_study の行にする（検証してから）。"""
+    rows, acks = [], []
+    for mk in (marks or [])[:20]:
+        try:
+            mark_id = valid_uuid(mk.get('id'))
+            q = BY_ID.get(str(mk.get('bank_id') or ''))
+            unit = _G3_BY_ID.get(CM_REVIEW_UNITS.get(q['family'])) if q else None
+            if not q or not unit or unit['id'] != mk.get('unit'):
+                acks.append(mark_id)
+                continue
+            at = str(mk.get('at') or '')[:40]
+            datetime.fromisoformat(at.replace('Z', '+00:00'))
+            title = _review_plain(unit['title'])
+            first = _review_plain(unit['lesson'][0]['text'])
+            gap = _review_plain(mk.get('gap'))[:200] or f'「{q.get("skill") or title}」の考え方'
+            rows.append({
+                'profile_id': profile, 'source_app': 'geometry', 'item_key': f'geometry:review:{unit["id"]}:{q["id"]}',
+                'question_id': q['id'], 'menu_id': 'geometry:review',
+                'snapshot': {'question': {'id': q['id'], 'prompt': q['prompt']}, 'review_unit': unit['id'], 'review_title': title, 'review_grade': unit['grade']},
+                'category_label': f'図形・テストで復習｜{unit["grade"]} {title}',
+                'question_label': _review_plain(q['prompt'])[:200],
+                'gap': gap, 'wrong_answer': _review_plain(mk.get('wrong'))[:60], 'right_answer': _review_plain(q['choices'][q['answer']])[:60],
+                'how_to_teach': f'問題を開き、答え合わせの下の「テストで復習」から{unit["grade"]}「{title}」の「まなぶ」を一緒に見る（{first}）。そのあと6問をといて、まちがえた問題の図を親子で確かめる。',
+                'report_key': 'geometry_review', 'report_date': at[:10], 'last_wrong_at': at, 'done_at': None,
+            })
+            acks.append(mark_id)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+    return rows, acks
+
+
+def cm_review_save(config, profile, marks, request=requests.request):
+    rows, acks = cm_review_rows(profile, marks)
+    if rows:
+        base, headers = config
+        url = base.rsplit('/rest/v1/', 1)[0] + '/rest/v1/cm_parent_study'
+        seen = {}
+        for r in rows:
+            seen[r['item_key']] = r
+        r = request('POST', url, headers={**headers, 'Prefer': 'resolution=merge-duplicates,return=minimal'},
+                    params={'on_conflict': 'profile_id,source_app,item_key'}, json=list(seen.values()), timeout=(4, 12))
+        r.raise_for_status()
+    return acks
+
+
+CM_REVIEW_JS = r'''
+const CM_REVIEW_UNITS=__REVIEW_UNITS__;
+const CM_REVIEW_KEY='cm_review_marks_v1';
+function cmReviewMarks(){try{return JSON.parse(localStorage.getItem(CM_REVIEW_KEY)||'[]')}catch(e){return []}}
+function cmReviewSave(a){try{localStorage.setItem(CM_REVIEW_KEY,JSON.stringify(a.slice(-40)))}catch(e){}}
+function cmReviewAck(ids){if(!ids||!ids.length)return;const s=new Set(ids);cmReviewSave(cmReviewMarks().filter(m=>!s.has(m.id)))}
+function cmReviewUnit(q){const id=CM_REVIEW_UNITS[q?.family];return id?g3test.units.find(u=>u.id===id):null}
+// 考え方のまちがいかどうか：答えに近い数（うっかり）や「計算を見直そう」のときは出さない。
+function cmReviewConcept(q){
+ if(!q||selection===null||selection===undefined)return false;
+ const miss=typeof cmTeachMiss==='function'?cmTeachMiss(q,false):'';if(miss&&q.teach&&miss===q.teach.near)return false;
+ const tv=typeof cmTypedFor==='function'?cmTypedFor(q):null,picked=tv?tv.value:parseFloat(String(q.choices[selection]));const ans=parseFloat(String(q.choices[q.answer]));
+ if(Number.isFinite(picked)&&Number.isFinite(ans)&&ans>=10&&Math.abs(picked-ans)<=Math.max(1,ans*.05)&&String(q.choices[selection]).replace(/[\d.]/g,'')===String(q.choices[q.answer]).replace(/[\d.]/g,''))return false;
+ return true}
+function cmReviewOffer(q,correct){
+ const fb=$('#feedback');if(!fb||correct)return;const u=cmReviewUnit(q);if(!u||!cmReviewConcept(q))return;
+ if(!window.CM_PREVIEW){const tv=typeof cmTypedFor==='function'?cmTypedFor(q):null;const miss=typeof cmTeachMiss==='function'?cmTeachMiss(q,false):'';
+  const marks=cmReviewMarks().filter(m=>m.bank_id!==q.id);marks.push({id:crypto.randomUUID(),bank_id:q.id,unit:u.id,wrong:tv?String(tv.value)+(q.answer_input?.unit||''):String(q.choices[selection]),gap:String(miss||'').replace(/\{([^|{}]+)\|([^{}]+)\}/g,'$1'),at:new Date().toISOString()});cmReviewSave(marks);try{schedule(300)}catch(e){}}
+ const box=document.createElement('div');box.className='cm-review';
+ box.innerHTML=`<p><ruby>考<rt>かんが</rt></ruby>え<ruby>方<rt>かた</rt></ruby>のもとを、テストで<ruby>復習<rt>ふくしゅう</rt></ruby>しよう。<span class="cm-review-note">（<ruby>親<rt>おや</rt></ruby>と<ruby>学習<rt>がくしゅう</rt></ruby>しようリストにも<ruby>入<rt>はい</rt></ruby>ります）</span></p><button type="button" class="cm-review-open">📘 ${g3R(u.grade)}「${g3R(u.title)}」で<ruby>復習<rt>ふくしゅう</rt></ruby>する</button><div class="cm-review-panel" hidden></div>`;
+ fb.appendChild(box);const panel=box.querySelector('.cm-review-panel'),btn=box.querySelector('.cm-review-open');
+ btn.onclick=()=>{if(!panel.hidden){panel.hidden=true;panel.innerHTML='';btn.hidden=false;resize();return}panel.hidden=false;btn.hidden=true;
+  g3test.embed(panel,u.id,()=>{panel.hidden=true;panel.innerHTML='';btn.hidden=false;resize();try{box.scrollIntoView({block:'center'})}catch(e){}});resize()};
+ resize()}
+function g3R(s){return String(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/小(\d)/,'<ruby>小<rt>しょう</rt></ruby>$1').replace(/\{([^|{}]+)\|([^{}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>')}
+'''
+CM_REVIEW_CSS = ('.cm-review{margin-top:10px;padding:10px 12px;border-radius:12px;background:#eef4ff;border:1px solid #c9d8f5;line-height:2}'
+                 '.cm-review p{margin:0 0 6px}.cm-review-note{font-size:12px;color:#4a5f86}.cm-review-open{width:100%;font-size:17px;padding:10px;border-radius:12px;background:#2f5fb3;color:#fff;border:0}'
+                 '.cm-review-panel{margin-top:8px;background:#fff;border-radius:12px;padding:6px}')
+
+
+def _review_frontend(frontend):
+    import json as _json
+    js = CM_REVIEW_JS.replace('__REVIEW_UNITS__', _json.dumps(CM_REVIEW_UNITS))
+    patches = [
+        ("speak(cmTeachSpeech(q,correct));resize()}", "speak(cmTeachSpeech(q,correct));cmReviewOffer(q,correct);resize()}"),
+        ("if(rows.length||!linked||pendingMedals.length||(linked&&geometryPractice.needsRemote())){const batch=rows.slice(0,100).map(r=>r.event);send('learning_sync',[],{credential:identity.credential,local_learner_id:identity.local_learner_id,events:batch,",
+         "const reviewMarks=linked?cmReviewMarks().slice(0,20):[];if(rows.length||!linked||pendingMedals.length||reviewMarks.length||(linked&&geometryPractice.needsRemote())){const batch=rows.slice(0,100).map(r=>r.event);send('learning_sync',[],{credential:identity.credential,local_learner_id:identity.local_learner_id,events:batch,review_marks:reviewMarks,"),
+        ("const retry=['retry','conflict','stamp_retry'].includes(result.status);", "const retry=['retry','conflict','stamp_retry'].includes(result.status);cmReviewAck(result.review_ack);"),
+        ('</head>', '<style>' + CM_REVIEW_CSS + '</style></head>'),
+    ]
+    for before, after in patches:
+        if frontend.count(before) != 1:
+            raise RuntimeError('review patch target changed: ' + before[:60])
+        frontend = frontend.replace(before, after, 1)
+    i = frontend.index('const G3_UNITS=')
+    j = frontend.index('\nfunction navigate(v){', i)
+    return frontend[:j] + '\n' + js + frontend[j:]
 
 
 BRIDGE_LAB_JS = r'''
@@ -9565,7 +10681,8 @@ def cm_preview_args(preview):
     snap = preview.get('snapshot') if isinstance(preview.get('snapshot'), dict) else {}
     q = snap.get('question') if isinstance(snap.get('question'), dict) else {}
     bank_id = str(q.get('id') or '')
-    return {'id': preview['id'], 'found': bool(preview.get('found')) and any(x.get('id') == bank_id for x in BANK), 'bank_id': bank_id}
+    return {'id': preview['id'], 'found': bool(preview.get('found')) and any(x.get('id') == bank_id for x in BANK), 'bank_id': bank_id,
+            'review_unit': str(snap.get('review_unit') or '')}
 
 
 def main_preview(config, state, preview):
@@ -9644,7 +10761,7 @@ def main():
         st.rerun()
 
 
-CHOKOMANA_SPEC = "2026-12-21変更（テスト）：答え合わせのあと、解説の場所へ自動でスクロールし、解説の段が現れるたびに追いかけて、最後は確かめとボタンが見える位置まで動く。ver.57。\n2026-12-21変更（テスト）：答え合わせの解説を「つぎの説明」で1段ずつ送る方式をやめ、全段を1回で表示（段ごとに文と図が順番に現れ、図のアニメーションも続けて動く）。読み上げも解説全部と確かめを続けて読む。ver.56。\n2026-12-21変更（テスト）：ホームに「テスト」（試験運用）を追加。小3の16単元（かけ算のきまり・時刻と時間・わり算・円と球・筆算・あまりのあるわり算・大きい数・かけ算の筆算・長さ・小数・三角形と角・分数・□を使った式・重さ・間の数・倍）を、Dropboxの19ch小3練習用プリントの問題の型と、ささT・とある男の解説の型（合言葉で言い切る・典型誤答を名指し・図→式・確かめ）に沿って作成。単元ごとに「まなぶ」（説明＋図・式のアニメーション）→「問題」（6問、数を書く／選ぶ、まちがい別の説明、解説は図つきで1段ずつ）。記録は端末（localStorage）だけで、学習記録・みまもりには送らない。ver.55。\n2026-12-21変更（準中級）：体積の問題（bridge_cubes・bridge_intro_cube、計算チャレンジ含む）を一旦出さない（BANKから外す。教材台帳とBY_IDには残す）。角の等分（まなぶ）で「式で見る」を押しても式と□が出なかった不具合（状態を描画のあとに更新していた）を修正。ver.54。\n2026-12-21変更（保存状況の表示）：「この端末に保存・未同期・再同期」の欄を画面右下に固定せず、ページのいちばん下に置く（問題やボタンに重なって見えなくなるため）。ver.53。\n2026-12-21変更（書いて答える）：準中級の「むずかしめ」（bridge_difficulty=3）のうち答えが数の27問は、選択肢ではなく数を書いて答える（answer_input）。記録は選択肢ID：書いた数が選択肢と同じならその選択肢、ちがえばまちがいの選択肢IDに対応させ、response_value.typed_value/typed_unit/typed_matches_choice に書いた数を残す。input_method=keypad。正誤は書いた数で決まる。まちがいの説明は書いた数に合わせて出す。\n2026-12-21変更（答えの欄の案内）：準中級で図の操作が終わるまで答えの欄を出さない問題は、答えの欄の場所に「何をすると答えが出てくるか」を表示する。ver.52。\n2026-12-21変更（読み上げ）：熟語（底辺・三角形・面積など）はひらがなにせず漢字のまま読み上げエンジンに渡す（ひらがな化は上底・下底・四分円・方べき・凸多面体のみ）。前後に漢字がない読み違えやすい1字（上・下・中・角・辺・面・分・間・後・前・外・内・側・何・弦）は、問題のふりがなから作った読みに置きかえる（問題ごとに違う読みは speech_kanji で上書き）。°は「度」、cm²/cm³は「平方/立方センチメートル」。式は「、かける、」のように区切らずに読み、＝は「は」（同じ文に2つ目の「は」が来るときは「で」）。ver.51。\n2026-12-21変更（準中級の解説）：Dropbox「算数_図形のアトリエ」の解説動画まとめを元に、準中級（bridge_lab）の答え合わせを ①えらんだ答えに合わせた「よくあるまちがい」 ②解説 ③合言葉（単元ごとに同じ言葉） ④たしかめ（逆算・別の数え方）の順で表示。読み上げは、ざんねん時＝まちがいの説明＋解説＋合言葉、せいかい時＝合言葉。問題文・選択肢・正解・解説文・問題IDは変更なし（学習記録・教材台帳はそのまま）。\n2026-12-18変更（選択肢の並び）：ふつうの選択肢の問題（ui=reveal）は出すたびに並びをランダムにする（図のA〜Dを指す問題・円を分ける問題は除く）。記録のchoice_idは元の並びで送る。\n2026-12-18変更（中級の鍵）：中級はCM_LEVEL_HOLDで鍵をかけたままにする。準中級の成績・集約アプリの解除記録でも開かず、学習・チャレンジ・苦手克服・計算チャレンジ・今日やることからの起動のどれでも始められない（level_gates.status=hold）。\n2026-12-17変更（出題の優先）：すべての級・計算チャレンジ・苦手克服で、初回回答の記録がない問題と、いちばん新しい初回回答が不正解の問題を先に出す。次点は正解率80%未満（低い順）、その次は最後に答えた日が古い順。selection_policy=geometry.adaptive.v3-unseen-missed-lowacc-stale。\n2026-12-17追加（試行錯誤チャレンジ trial_lab）：計算チャレンジ基礎級「組み合わせを全部見つけよう（1〜5から2まい）」、図形基礎級「三角形を作れるかな（1・2・5・7・8・9cmの棒）」、計算チャレンジ初級「数の探偵（足して10・かけて24）」「電車の編成（2両・3両で12両）」。操作パネルで試し、答えは4択で採点（メダル・ログは共通）。操作の場所は正解や全部見つけたかを教えない。初回の答え合わせ時に試行の記録を learning_activity（result.interaction=trial_lab）として1回保存。\nver.18追加：1回6問（復習は不足分を類題等で補充）。金6／銀5／銅4／白0〜3。初期目安270秒は仮設定。\n三角形は等寸のまま移動・回転し、空き枠の3頂点に近く一致したときだけはまる。\n傾斜出題：問題別の直近12回の初回回答を使用。再挑戦・同じ実施の再送は分母に重ねない。誤答が多い問題、直近誤答、ヒント使用、完全計測された長い回答時間の重みを上げる。3回以上の高正解率かつ直近3回連続正解で重みを下げる。新出題枠・同一回の種類分散・直近出題の減衰・後日の確認を残し、自動的な卒業や能力評価はしない。\n回答時間は問題別の有効中央値。同じ技能の他問題を優先して比較、少数なら同じ級の他問題、比較不足は45秒の仮基準。通信待ち・非表示・休憩・partial/unknownの時間を実測として混ぜない。長さのみで苦手と断定しない。\n統計と選択時の重み・根拠は既存ログ出力のadaptive_practiceおよびsession_started.payload.selection_policyから読める。生ログの保存先は維持。\nローカルは現在の学習者の共通イベントを使用。ちょこまなでサーバー検証済みprofile_idの同一学習者に限り、既存共通ログの最近1000イベント（出題・回答のみ）を初回同期時に取得しキャッシュ。上限に達した履歴は全期間の集計と扱わない。別の子どもの記録・所有者不明の旧履歴は傾斜計算へ混ぜない。追加DBテーブル・RLS変更・Secrets追加なし。実DBへの新規仕様変更はない。旧4問教材の成績・未送信ログは維持。\n以下は従来の基盤接続仕様と過去の検証記録。\n\nver.17追加：初級を20種類60問に拡張。中級以上の既存96問と既存初級24問は変更なし。1回4問、採点・メダル・ログは維持。旧教材版の未送信ログも再送可能。以下は従来の基盤接続仕様と過去の検証記録です。\n\n図形 ver.15 更新（2026-11-10 JST）\n対象 GitHub lstm500/chokomana_sansuu_zukei/main/app.py。GitHubのver.13を照合後、保存時に最新版ファイルver.14の更新を確認し、その終了画面UIを維持して再適用。\n追加：全5段階の終了画面に「TOPに戻る」「ちょこまなへ」を並置。ちょこまなは別タブで開き、起動チケット・秘密・profile_idを戻りURLに付けない。\nトップ左上の既存リンク、メダル（図／ず）・保存確認後の獲得通知、問題・採点・音声・旧履歴・共通ログの保存先は維持。\n保存待ちポップアップを閉じた場合も、結果/TOPで初めて保存確認した時に獲得を通知。同じACKで再通知しない。\n終了画面の振り返り時間を phase=other / activity_type=result_review として同じattempt_idに追記。完了スタンプを増やさない。\n結果表示・移動先（home/menu/new_challenge/chokomana_home）をlearning_activityに記録。非表示は除外、長い未観測停止はunknown。\n旧ver.13の未送信イベントも受理し、イベントID・本文・教材版を変更せず再送。教材内容は変えずcontent_versionは維持。\n今回追加のSQL・Secrets・requirements変更は不要。既存のGEOMETRY_APP_URLは教材台帳用で、そのまま維持。\n下記は引き継いだver.13の共通仕様・手順。現ファイルの配置名はapp.py_ver.15.py、GitHubではapp.pyへリネーム。\n今回の確認：jsdom＋fake-indexeddbで4問完了、TOP/集約リンク、保存確認後通知、再送通知抑止、振り返り/非表示区間、初回誤答後の正解、中断、新しい実施を確認。Pythonで旧版13/14・新版15のイベント受理、採点・スタンプ確認・集計を確認。Supabase実DBのロールバック試験で58イベントの追加区間、再送重複、スタンプ一意性、所有者照合と他児RLS拒否を確認（残存テストイベント0）。スタンプ判定からHTTP保存までの経路は模擬通信であり、本番Streamlitから集約表示までの全経路・実ブラウザの視覚表示は未確認。\n既存stamps.profile_idと共通events.profile_idは実DBでtext型を確認。いずれも検証済みUUID文字列を保存する。下記旧仕様のuuid表現は値の形式を指す。\n\n図形 ver.13：ちょこまな連携・設定・検証\n更新日：2026-11-09。対象は図形 app.py のみ。最新版として提供された app(20261107-144936).py は既存 ver.12 と一致したため、それを基に更新。\n\n【変更内容】\n・既存120問、5段階、4問チャレンジ、出題・図形操作・採点・音声・既存履歴 geometry_attempts_v1 は維持。\n・完了時、ちょこまなと同じCSSのメダル（図／ず）を表示。保存確認後のみ「デイリーメダルを獲得しました」。未連携・失敗時は未保存と端末保持を表示。\n・トップ左上に「← ちょこまなへ」。既存アプリのiframe内から確実に開けるよう別タブで開く。\n・共通仕様 chokomana.learning.v1 の追記型ログ、教材台帳、初回回答ベースのスタンプを追加。能力の断定や新しいAI評価、計画生成は追加していない。\n\n【必要な操作／DB実行順】\n1. app.py_ver.15.py を GitHub の対象図形リポジトリだけで app.py にリネームし置換する。起動方式・requirements・デプロイ構成の変更は不要。\n2. kotoba_app / keewulninyoeylgflshb の既存構成を確認済み。\n   2026-11-09 に不足していた chokomana_append_geometry_events_v1(text,jsonb) だけを追加済み。同梱SQLは適用内容の控え。現在の対象プロジェクトで再実行する必要はない。\n   既存 stamps・events・catalog・device_links・launch_tickets、既存RLS・GRANTは変更していない。新しいRPCは SECURITY INVOKER、空のsearch_path、service_roleのみ実行可能。\n3. 既存 SUPABASE_URL と SUPABASE_SERVICE_ROLE_KEY（または既存 SUPABASE_SECRET_KEY）を使用。公開ブラウザには送らない。連携先URLは指定プロジェクトであることを確認する。\n4. 任意で図形アプリ自身の公開URLを GEOMETRY_APP_URL に設定すると教材台帳の launch_url に入る。未設定は null。架空のURLを補わない。この設定も教材版に含め、同一版の内容差し替えを防ぐ。\n5. ちょこまなで対象の子どもを選び、図形を開く。既存の一回限りの cm_launch 起動チケットを受け取り、サーバーで所有者を検証する方式。アプリを直接開いただけでは、共通の学習者IDを推測して保存しない。\n\n【単体Pythonから取り出せる資料】\npython app.py_ver.15.py --chokomana-sql\npython app.py_ver.15.py --chokomana-catalog\npython app.py_ver.15.py --chokomana-spec\npython app.py_ver.15.py --chokomana-sample\npython app.py_ver.15.py --chokomana-summary 保存済みイベントJSONのパス\nSQL／台帳／仕様／例は標準出力へ。summary は共通 events 配列または配列を含むJSONから再計算する。集約アプリへ自動インストールする機能ではない。\n\n【共通データ仕様】\n既存の共通仕様を優先し、DBと生イベントの時間は整数ミリ秒（*_ms）。外部の時間表示・集約値は1000で割った秒。秒とミリ秒を同じ列へ混在させない。\nsource_app text 必須：geometry（国語 kotoba／そろばん soroban と共通）。\nprofile_id：既存スタンプではuuid、共通イベントではtext。検証された同じuuid文字列。未連携のローカルイベントだけnull。サーバー保存時には検証結果で確定する。\nattempt_id uuid 必須：新しい学習開始だけで生成。再表示・再送・通常の再読み込みは維持。\ncategory_key text 必須：スタンプは geometry。既存共通ログ／台帳の category_id='geometry' と同じ意味。勝手に共通DB列名を置換しない。\nmenu_id text 必須：geometry.level.beginner/intermediate/advanced/expert/master。難易度順1〜5。名称は初級・中級・上級・特級・名人。\nskill_id text：geometry.<問題family>。問題は skill_ids 配列で複数技能に対応。現教材では各問題1技能。台帳は5メニュー・40技能・120問。\nquestion_id text：geometry.<family>.<問題内容ハッシュ>。選択肢の表示順が変わっても同じID。問題文・条件・正解が変われば別ID。question_family_id は類題識別、related_material_id は共通の図・素材識別。元の問題IDも台帳snapshotに保存。\ncontent_version text 必須：教材全体の内容ハッシュ。問別 content_hash と solution_version も保持。旧版と混ぜて習熟判定しない。\noccurrence_id uuid：各出題で生成。再挑戦は別occurrence、親 parent_occurrence_id と retry_index で結ぶ。出題順 position は1始まり。\nevent_id uuid 必須・主キー：再送時同じID。segment_id uuid はページ実行ごと、sequence integer はsegment内の増分。受信順には依存しない。\noccurred_at UTC時刻文字列 必須。received_at はDB生成。event_hash は検証した正規化イベントのSHA256をサーバーで付加し、同一IDの異なる内容は拒否。\nevent_type/payload 必須。JSONの未観測値はnull、根拠なくfalse/0にしない。schema_version=1、app_version='13'。\n\nスタンプ：public.chokomana_stamps\n必須送信項目 profile_id/source_app/attempt_id/category_key/category_label/stamp_char/reading/difficulty/correct_count/total_count/grade/finished_at。\ncategory_label='図形'、stamp_char='図'、reading='ず'。difficultyは上記コード。終了UTC時刻。study_date/stamp_id/created_at は送らない。\nUNIQUE(profile_id,source_app,attempt_id) を利用。INSERT ON CONFLICT DO NOTHING相当＋再取得確認。完了詳細が揃うまで保存しない。途中終了・未回答はスタンプなし。\n4問：4正解gold、3silver、2bronze、0〜1white。再挑戦正解で初回成績を変更しない。\n既存の苦手克服は1〜4問になり得るため、4問以外は全問正解gold、ceil(問題数×5/6)以上silver、ceil(問題数×2/3)以上bronze、残りwhite。これは既存UI採点を変えずスタンプだけに適用する明示基準。\n\n【ログの取得方法】\npublic.chokomana_learning_catalog：source_app,entry_type,entry_id,content_version の既存一意制約。entry_type=menu/skill/question。payload JSONBに定義。版は追記し、同版上書きしない。\npublic.chokomana_learning_events：イベント台帳。source_app=geometry＋検証済みprofile_idで取得。event_idで重複排除。\npublic.chokomana_learning_response_facts：既存ビュー。メニュー・難易度・技能配列・初回／再回答・正誤・回答前支援を結合して読める。\npublic.chokomana_learning_duration_estimates：既存ビュー。学習者×アプリ×メニュー×難易度×教材版×設定条件ごとの完了時間中央値。直近10件、有効3件以上で measured_estimate_available。3件未満の中央値は参考値で、確定目安にはしない。\n集約側の本人認証・サーバー所有者検証は必須。任意のURL profile_idを本人確認にしない。既存RLSは authenticated の auth.uid() と自分のprofile_idを照合。集約側がservice_roleを使う場合も、先に既存の本人確認を行い自分のIDで絞る。\n例（サーバー側のパラメータ指定、:profile は検証済みID）:\n SELECT entry_type,entry_id,content_version,payload FROM public.chokomana_learning_catalog WHERE source_app='geometry' AND entry_type IN ('menu','skill');\n SELECT * FROM public.chokomana_learning_response_facts WHERE profile_id=:profile AND source_app='geometry';\n SELECT *,median_duration_ms/1000.0 AS median_seconds,measured_estimated_duration_ms/1000.0 AS estimate_seconds FROM public.chokomana_learning_duration_estimates WHERE profile_id=:profile AND source_app='geometry';\n SELECT event_id,attempt_id,occurrence_id,question_id,event_type,occurred_at,payload FROM public.chokomana_learning_events WHERE profile_id=:profile AND source_app='geometry' ORDER BY occurred_at,event_id;\nAPI取得では1000件などのレスポンス上限で打ち切らずページングする。クライアントへサービスキーを渡さない。question台帳の正解定義はサーバー用。一般公開読取を広げない。\n\n【進度・時間の解釈】\nsession_started：menu/category/difficulty/モード/予定問題数/設定/開始。session_ended：completed/abandoned等・出題数・回答数・終了。\nitem_presented：技能・順番・再挑戦の親・選択肢順・既知の答え露出。response_submitted：初回正誤、選択ID、再回答番号、回答前の支援、実学習待ち時間。理由回答は現UIにないためnull。\nsupport_used：図のヒント表示／AIまたは既存参照テキストの受信表示／回答後の解説／音声を区別。リクエストだけと実際の表示は別。親の支援は観測できずnull。\nlearning_activity：意味のある図形操作の開始・終了と到達状態。連続座標の全件保存はせず、操作だけで理解済みと判定しない。\n初回正解率＝親のない出題でresponse_index=1、automatic、answeredの正誤。ヒントありも含むため、その有無を別に読む。\n独力の指標では既往の答え露出・親支援などの不明値を除外。現状は不明が多いため分母0もある。別類題や後日の同問を区別できる証拠を返すが、習得・得意・苦手の断定はしない。中断の未回答は誤答にしない。\n\ntime_interval_closed：performance.now()を使い、学習できる表示から計測。UTCのstart_at/end_at、elapsed_ms、active_ms、excluded_ms、phaseを保存。\nphaseはthinking/answering/exploration/prompt/feedback等。回答後解説はfeedback。音声再生はpromptまたはfeedback。思考中の無操作を除外しない。\n非表示・明示休憩・blocking_waitを分離。現在のAIヒント通信中も図形を触れるのでblocking_waitにはしない。観測できない待ちを推測で作らない。明示休憩は計測APIに用意し、既存画面に不要な休憩ボタンは追加しない。\n10秒ごと＋操作・表示切替・終了時に区間を閉じる。未完了／中断の確定区間も当日の学習量に含める。\n集約側で「当日の実学習時間」を求める際は、同じprofile_idの全アプリから有効なactive区間を取得し、日付境界（Asia/Tokyo）で分割して、重なる[start_at,end_at)を和集合にして秒換算する。attempt合計やアプリ別秒数の単純加算はしない。active_ms=elapsed_msの実測区間だけを正確な区間として使い、混在・unknownは別枠。既存durationビューはメニュー別目安用で、一日の全体合計用ではない。\n再読み込みでは同じattempt/occurrenceを復元しsegmentを新しくする。中断中の空白時間は加算しない。復元後はpartialとして明記し、有効完了中央値から除く。Web Locksで同一attemptの複数タブ復元を防ぎ、未対応ブラウザは15秒リースを利用。別タブで別attemptを開始した重複時間は上記の和集合で除く。\n強制終了・OS停止・タブの破棄では最終区間が残らず、通常最大約10秒＋ブラウザ遅延分の欠測があり得る。時刻変更・スリープによる5秒超の時計差はpartial。計測精度は端末・ブラウザ依存。閉じられたタブは自力でsession_endedを確実送信できないので、終了イベントがないものは未完了として扱う。欠測を実測として補完しない。\n\n【教材メニュー・目安】\nメニューのskill_ids/available_skill_ids、難易度順、次級next_menu_idsを台帳へ保存。前提技能・対象年齢の根拠は未設定(null)。先の級は候補のみで、全技能の前提関係を捏造しない。\n初期目安 estimated_duration_ms=180000（180秒）は4問×45秒の運用上の仮設定。duration_basis='provisional'、sample_count=0。実測・科学的推奨時間ではない。1〜3問の復習では実際の問題数も併記し、4問の初期値を確定所要時間として扱わない。\n直接メニュー起動は未対応。supports_direct_launch=false、launch_urlは任意設定、selection_instructionsで「チャレンジまたは苦手克服→級選択」。現在の起動方式は変更しない。\n\n【識別・未送信記録・失敗時】\n別ドメインのlocalStorage共有を仮定しない。cm_launchはランダムな短寿命・一回限りの既存チケット。サーバーが既存chokomana_claim_learning_deviceで検証し、端末のランダム証明のハッシュをgeometry名義で対応付ける。URLからチケットを取り除き、キーや生チケットをブラウザログへ出さない。\n別の子どもはちょこまなで選び直して新しい起動チケットから開く。新チケットで新しいローカル学習者領域を作り、他タブの学習者はsessionStorageの識別を維持。以前の未連携記録を新しい子どもへ自動帰属させない。\nブラウザ変更・端末変更・保存削除時は、ちょこまなから開き直す。消した未送信履歴は復元できない。共有端末で以前の図形タブをそのまま渡すと以前の学習者なので、子どもの切替は必ずちょこまな側で行う。匿名認証や全員共通の固定IDは追加しない。\nIndexedDBにイベントを追記し、件数で切り捨てない。ACK後も原記録を残し、未送信マークだけ解除。1バッチ25件、通常約1.2秒のポーリング、未連携は30秒、通信失敗は最大5分まで後退。同じイベントID／attempt_idで再送。\n片方だけ保存できたときも再送で補う。メダル待ちも別途保持し、DB再取得で確認してから保存済みにする。既存UIの同期表示と追加詳細ログの同期状態は別。\n容量不足・保存不可時は未保存ありと表示し、既存学習を止めない。IndexedDB不可時はlocalStorageへ退避。両方不可ならメモリに一時保持されるが再読み込みで消えるため、保存済みとは扱わない。通常のブラウザによるサイトデータ削除・ストレージ退避では永続性を保証できない。\n旧 geometry_attempts_v1 はそのまま残す。旧記録の補助変換は端末別のlegacy_import領域に置き、本人不明なので共通DBへ自動移送しない。欠けた初回正誤・時間・支援情報を推測しない。\n\n【テスト結果と未確認事項】\nローカルStreamlit＋Chromium（390×850、タッチ設定）の実動作：4問完了、初回誤答→再挑戦正解、ヒント／解説表示、初回3/4で銀、未連携表示、実施ID・出題IDを維持した再読み込み、休憩・非表示区間、途中終了の記録、トップのリンクを確認。メダル保存ACKを模擬して獲得表示へ切り替わることも確認。ACKによって元イベントが削除・変更されないこと、複製したタブが同じ実施を復元しないこと、新しい起動マーカーで学習者領域が分離されること、ストレージ障害を模擬しても学習を続けられることを検証。新マーカーによる分離テストは本人認証成功の実証ではない。\nPython模擬通信：同じ完了の重複送信、新完了の追加、中断時スタンプなし、別学習者・未検証端末拒否、通信失敗後の同ID再送、初回成績維持、ヒントと解説・再回答区別、日付境界と時間重複排除、初期目安と実測不足の区別を検証。\nSupabase実接続：共通テーブル・権限・一意制約・識別RPCを確認。追加した図形RPCへブラウザテスト由来の検証済みイベントをトランザクション内で送信。同ID再送は重複せず、内容違いは拒否。既存スタンプの同一attempt一意性、anon実行不可、本人と他人のRLS読取を検証し全テストデータをロールバック。新RPCに関する追加セキュリティ警告なし。\n模擬のdont_know/skipped/timed_outは共通仕様の値検証のみ。現UIにない選択肢を追加したり、そのイベントが発生したと偽装していない。\n未確認：実運用のちょこまな起動→デプロイ済み図形→実際のサービスキー経由REST保存までの一連動作、実際の子ども・スマートフォン実機での音声／ストレージ挙動。既存音声の発話内容・設定・待ち時間は維持したが実機の発音・音質は未確認。GitHub・Streamlitへはまだ反映していない。\n集約側の変更は今回なし。既存の起動チケット／スタンプ一覧を利用する。詳細ログからの計画生成・全アプリ時間の和集合・未完了の扱い・この教材台帳の表示は集約側で必要に応じて対応する範囲。年齢×10分を推奨時間として表示せず、継続や使い切りを強制しない。\n"
+CHOKOMANA_SPEC = "2026-12-21変更（まちがい→テストで復習）：問題のfamilyごとに土台になるテスト単元をCM_REVIEW_UNITSで対応させ、考え方のまちがい（答えに近い数のうっかり・準中級の「計算を見直そう」以外）のとき、答え合わせの下に「テストで復習」ボタンを出す。押すとその場でテスト単元（まなぶ→6問）を開き、とじると元の問題にもどる。まちがいの印は端末（localStorage cm_review_marks_v1）に置き、同期のlearning_syncでreview_marksとして送り、サーバーで検証してcm_parent_study（source_app=geometry、menu_id=geometry:review、item_key=geometry:review:<単元>:<問題ID>、もう一度まちがえたらdone_atを空に戻す）に登録。review_ackで端末の印を消す。みまもりの確認モードで開くと、上に同じ復習ボタンが出る。ver.58。\n2026-12-21変更（テスト）：小4（11単元）・小5（10単元）・小6（11単元）を追加し、テスト内を小3〜小6の学年タブで分けた。Dropbox 19ch練習用プリントの単元順・ささT/とある男の解説の型に沿う。図はグリッド・図形・直方体・多角形・分度器・対称・表・グラフ・ドットプロット・棒グラフを追加。\n2026-12-21変更（テスト）：答え合わせのあと、解説の場所へ自動でスクロールし、解説の段が現れるたびに追いかけて、最後は確かめとボタンが見える位置まで動く。ver.57。\n2026-12-21変更（テスト）：答え合わせの解説を「つぎの説明」で1段ずつ送る方式をやめ、全段を1回で表示（段ごとに文と図が順番に現れ、図のアニメーションも続けて動く）。読み上げも解説全部と確かめを続けて読む。ver.56。\n2026-12-21変更（テスト）：ホームに「テスト」（試験運用）を追加。小3の16単元（かけ算のきまり・時刻と時間・わり算・円と球・筆算・あまりのあるわり算・大きい数・かけ算の筆算・長さ・小数・三角形と角・分数・□を使った式・重さ・間の数・倍）を、Dropboxの19ch小3練習用プリントの問題の型と、ささT・とある男の解説の型（合言葉で言い切る・典型誤答を名指し・図→式・確かめ）に沿って作成。単元ごとに「まなぶ」（説明＋図・式のアニメーション）→「問題」（6問、数を書く／選ぶ、まちがい別の説明、解説は図つきで1段ずつ）。記録は端末（localStorage）だけで、学習記録・みまもりには送らない。ver.55。\n2026-12-21変更（準中級）：体積の問題（bridge_cubes・bridge_intro_cube、計算チャレンジ含む）を一旦出さない（BANKから外す。教材台帳とBY_IDには残す）。角の等分（まなぶ）で「式で見る」を押しても式と□が出なかった不具合（状態を描画のあとに更新していた）を修正。ver.54。\n2026-12-21変更（保存状況の表示）：「この端末に保存・未同期・再同期」の欄を画面右下に固定せず、ページのいちばん下に置く（問題やボタンに重なって見えなくなるため）。ver.53。\n2026-12-21変更（書いて答える）：準中級の「むずかしめ」（bridge_difficulty=3）のうち答えが数の27問は、選択肢ではなく数を書いて答える（answer_input）。記録は選択肢ID：書いた数が選択肢と同じならその選択肢、ちがえばまちがいの選択肢IDに対応させ、response_value.typed_value/typed_unit/typed_matches_choice に書いた数を残す。input_method=keypad。正誤は書いた数で決まる。まちがいの説明は書いた数に合わせて出す。\n2026-12-21変更（答えの欄の案内）：準中級で図の操作が終わるまで答えの欄を出さない問題は、答えの欄の場所に「何をすると答えが出てくるか」を表示する。ver.52。\n2026-12-21変更（読み上げ）：熟語（底辺・三角形・面積など）はひらがなにせず漢字のまま読み上げエンジンに渡す（ひらがな化は上底・下底・四分円・方べき・凸多面体のみ）。前後に漢字がない読み違えやすい1字（上・下・中・角・辺・面・分・間・後・前・外・内・側・何・弦）は、問題のふりがなから作った読みに置きかえる（問題ごとに違う読みは speech_kanji で上書き）。°は「度」、cm²/cm³は「平方/立方センチメートル」。式は「、かける、」のように区切らずに読み、＝は「は」（同じ文に2つ目の「は」が来るときは「で」）。ver.51。\n2026-12-21変更（準中級の解説）：Dropbox「算数_図形のアトリエ」の解説動画まとめを元に、準中級（bridge_lab）の答え合わせを ①えらんだ答えに合わせた「よくあるまちがい」 ②解説 ③合言葉（単元ごとに同じ言葉） ④たしかめ（逆算・別の数え方）の順で表示。読み上げは、ざんねん時＝まちがいの説明＋解説＋合言葉、せいかい時＝合言葉。問題文・選択肢・正解・解説文・問題IDは変更なし（学習記録・教材台帳はそのまま）。\n2026-12-18変更（選択肢の並び）：ふつうの選択肢の問題（ui=reveal）は出すたびに並びをランダムにする（図のA〜Dを指す問題・円を分ける問題は除く）。記録のchoice_idは元の並びで送る。\n2026-12-18変更（中級の鍵）：中級はCM_LEVEL_HOLDで鍵をかけたままにする。準中級の成績・集約アプリの解除記録でも開かず、学習・チャレンジ・苦手克服・計算チャレンジ・今日やることからの起動のどれでも始められない（level_gates.status=hold）。\n2026-12-17変更（出題の優先）：すべての級・計算チャレンジ・苦手克服で、初回回答の記録がない問題と、いちばん新しい初回回答が不正解の問題を先に出す。次点は正解率80%未満（低い順）、その次は最後に答えた日が古い順。selection_policy=geometry.adaptive.v3-unseen-missed-lowacc-stale。\n2026-12-17追加（試行錯誤チャレンジ trial_lab）：計算チャレンジ基礎級「組み合わせを全部見つけよう（1〜5から2まい）」、図形基礎級「三角形を作れるかな（1・2・5・7・8・9cmの棒）」、計算チャレンジ初級「数の探偵（足して10・かけて24）」「電車の編成（2両・3両で12両）」。操作パネルで試し、答えは4択で採点（メダル・ログは共通）。操作の場所は正解や全部見つけたかを教えない。初回の答え合わせ時に試行の記録を learning_activity（result.interaction=trial_lab）として1回保存。\nver.18追加：1回6問（復習は不足分を類題等で補充）。金6／銀5／銅4／白0〜3。初期目安270秒は仮設定。\n三角形は等寸のまま移動・回転し、空き枠の3頂点に近く一致したときだけはまる。\n傾斜出題：問題別の直近12回の初回回答を使用。再挑戦・同じ実施の再送は分母に重ねない。誤答が多い問題、直近誤答、ヒント使用、完全計測された長い回答時間の重みを上げる。3回以上の高正解率かつ直近3回連続正解で重みを下げる。新出題枠・同一回の種類分散・直近出題の減衰・後日の確認を残し、自動的な卒業や能力評価はしない。\n回答時間は問題別の有効中央値。同じ技能の他問題を優先して比較、少数なら同じ級の他問題、比較不足は45秒の仮基準。通信待ち・非表示・休憩・partial/unknownの時間を実測として混ぜない。長さのみで苦手と断定しない。\n統計と選択時の重み・根拠は既存ログ出力のadaptive_practiceおよびsession_started.payload.selection_policyから読める。生ログの保存先は維持。\nローカルは現在の学習者の共通イベントを使用。ちょこまなでサーバー検証済みprofile_idの同一学習者に限り、既存共通ログの最近1000イベント（出題・回答のみ）を初回同期時に取得しキャッシュ。上限に達した履歴は全期間の集計と扱わない。別の子どもの記録・所有者不明の旧履歴は傾斜計算へ混ぜない。追加DBテーブル・RLS変更・Secrets追加なし。実DBへの新規仕様変更はない。旧4問教材の成績・未送信ログは維持。\n以下は従来の基盤接続仕様と過去の検証記録。\n\nver.17追加：初級を20種類60問に拡張。中級以上の既存96問と既存初級24問は変更なし。1回4問、採点・メダル・ログは維持。旧教材版の未送信ログも再送可能。以下は従来の基盤接続仕様と過去の検証記録です。\n\n図形 ver.15 更新（2026-11-10 JST）\n対象 GitHub lstm500/chokomana_sansuu_zukei/main/app.py。GitHubのver.13を照合後、保存時に最新版ファイルver.14の更新を確認し、その終了画面UIを維持して再適用。\n追加：全5段階の終了画面に「TOPに戻る」「ちょこまなへ」を並置。ちょこまなは別タブで開き、起動チケット・秘密・profile_idを戻りURLに付けない。\nトップ左上の既存リンク、メダル（図／ず）・保存確認後の獲得通知、問題・採点・音声・旧履歴・共通ログの保存先は維持。\n保存待ちポップアップを閉じた場合も、結果/TOPで初めて保存確認した時に獲得を通知。同じACKで再通知しない。\n終了画面の振り返り時間を phase=other / activity_type=result_review として同じattempt_idに追記。完了スタンプを増やさない。\n結果表示・移動先（home/menu/new_challenge/chokomana_home）をlearning_activityに記録。非表示は除外、長い未観測停止はunknown。\n旧ver.13の未送信イベントも受理し、イベントID・本文・教材版を変更せず再送。教材内容は変えずcontent_versionは維持。\n今回追加のSQL・Secrets・requirements変更は不要。既存のGEOMETRY_APP_URLは教材台帳用で、そのまま維持。\n下記は引き継いだver.13の共通仕様・手順。現ファイルの配置名はapp.py_ver.15.py、GitHubではapp.pyへリネーム。\n今回の確認：jsdom＋fake-indexeddbで4問完了、TOP/集約リンク、保存確認後通知、再送通知抑止、振り返り/非表示区間、初回誤答後の正解、中断、新しい実施を確認。Pythonで旧版13/14・新版15のイベント受理、採点・スタンプ確認・集計を確認。Supabase実DBのロールバック試験で58イベントの追加区間、再送重複、スタンプ一意性、所有者照合と他児RLS拒否を確認（残存テストイベント0）。スタンプ判定からHTTP保存までの経路は模擬通信であり、本番Streamlitから集約表示までの全経路・実ブラウザの視覚表示は未確認。\n既存stamps.profile_idと共通events.profile_idは実DBでtext型を確認。いずれも検証済みUUID文字列を保存する。下記旧仕様のuuid表現は値の形式を指す。\n\n図形 ver.13：ちょこまな連携・設定・検証\n更新日：2026-11-09。対象は図形 app.py のみ。最新版として提供された app(20261107-144936).py は既存 ver.12 と一致したため、それを基に更新。\n\n【変更内容】\n・既存120問、5段階、4問チャレンジ、出題・図形操作・採点・音声・既存履歴 geometry_attempts_v1 は維持。\n・完了時、ちょこまなと同じCSSのメダル（図／ず）を表示。保存確認後のみ「デイリーメダルを獲得しました」。未連携・失敗時は未保存と端末保持を表示。\n・トップ左上に「← ちょこまなへ」。既存アプリのiframe内から確実に開けるよう別タブで開く。\n・共通仕様 chokomana.learning.v1 の追記型ログ、教材台帳、初回回答ベースのスタンプを追加。能力の断定や新しいAI評価、計画生成は追加していない。\n\n【必要な操作／DB実行順】\n1. app.py_ver.15.py を GitHub の対象図形リポジトリだけで app.py にリネームし置換する。起動方式・requirements・デプロイ構成の変更は不要。\n2. kotoba_app / keewulninyoeylgflshb の既存構成を確認済み。\n   2026-11-09 に不足していた chokomana_append_geometry_events_v1(text,jsonb) だけを追加済み。同梱SQLは適用内容の控え。現在の対象プロジェクトで再実行する必要はない。\n   既存 stamps・events・catalog・device_links・launch_tickets、既存RLS・GRANTは変更していない。新しいRPCは SECURITY INVOKER、空のsearch_path、service_roleのみ実行可能。\n3. 既存 SUPABASE_URL と SUPABASE_SERVICE_ROLE_KEY（または既存 SUPABASE_SECRET_KEY）を使用。公開ブラウザには送らない。連携先URLは指定プロジェクトであることを確認する。\n4. 任意で図形アプリ自身の公開URLを GEOMETRY_APP_URL に設定すると教材台帳の launch_url に入る。未設定は null。架空のURLを補わない。この設定も教材版に含め、同一版の内容差し替えを防ぐ。\n5. ちょこまなで対象の子どもを選び、図形を開く。既存の一回限りの cm_launch 起動チケットを受け取り、サーバーで所有者を検証する方式。アプリを直接開いただけでは、共通の学習者IDを推測して保存しない。\n\n【単体Pythonから取り出せる資料】\npython app.py_ver.15.py --chokomana-sql\npython app.py_ver.15.py --chokomana-catalog\npython app.py_ver.15.py --chokomana-spec\npython app.py_ver.15.py --chokomana-sample\npython app.py_ver.15.py --chokomana-summary 保存済みイベントJSONのパス\nSQL／台帳／仕様／例は標準出力へ。summary は共通 events 配列または配列を含むJSONから再計算する。集約アプリへ自動インストールする機能ではない。\n\n【共通データ仕様】\n既存の共通仕様を優先し、DBと生イベントの時間は整数ミリ秒（*_ms）。外部の時間表示・集約値は1000で割った秒。秒とミリ秒を同じ列へ混在させない。\nsource_app text 必須：geometry（国語 kotoba／そろばん soroban と共通）。\nprofile_id：既存スタンプではuuid、共通イベントではtext。検証された同じuuid文字列。未連携のローカルイベントだけnull。サーバー保存時には検証結果で確定する。\nattempt_id uuid 必須：新しい学習開始だけで生成。再表示・再送・通常の再読み込みは維持。\ncategory_key text 必須：スタンプは geometry。既存共通ログ／台帳の category_id='geometry' と同じ意味。勝手に共通DB列名を置換しない。\nmenu_id text 必須：geometry.level.beginner/intermediate/advanced/expert/master。難易度順1〜5。名称は初級・中級・上級・特級・名人。\nskill_id text：geometry.<問題family>。問題は skill_ids 配列で複数技能に対応。現教材では各問題1技能。台帳は5メニュー・40技能・120問。\nquestion_id text：geometry.<family>.<問題内容ハッシュ>。選択肢の表示順が変わっても同じID。問題文・条件・正解が変われば別ID。question_family_id は類題識別、related_material_id は共通の図・素材識別。元の問題IDも台帳snapshotに保存。\ncontent_version text 必須：教材全体の内容ハッシュ。問別 content_hash と solution_version も保持。旧版と混ぜて習熟判定しない。\noccurrence_id uuid：各出題で生成。再挑戦は別occurrence、親 parent_occurrence_id と retry_index で結ぶ。出題順 position は1始まり。\nevent_id uuid 必須・主キー：再送時同じID。segment_id uuid はページ実行ごと、sequence integer はsegment内の増分。受信順には依存しない。\noccurred_at UTC時刻文字列 必須。received_at はDB生成。event_hash は検証した正規化イベントのSHA256をサーバーで付加し、同一IDの異なる内容は拒否。\nevent_type/payload 必須。JSONの未観測値はnull、根拠なくfalse/0にしない。schema_version=1、app_version='13'。\n\nスタンプ：public.chokomana_stamps\n必須送信項目 profile_id/source_app/attempt_id/category_key/category_label/stamp_char/reading/difficulty/correct_count/total_count/grade/finished_at。\ncategory_label='図形'、stamp_char='図'、reading='ず'。difficultyは上記コード。終了UTC時刻。study_date/stamp_id/created_at は送らない。\nUNIQUE(profile_id,source_app,attempt_id) を利用。INSERT ON CONFLICT DO NOTHING相当＋再取得確認。完了詳細が揃うまで保存しない。途中終了・未回答はスタンプなし。\n4問：4正解gold、3silver、2bronze、0〜1white。再挑戦正解で初回成績を変更しない。\n既存の苦手克服は1〜4問になり得るため、4問以外は全問正解gold、ceil(問題数×5/6)以上silver、ceil(問題数×2/3)以上bronze、残りwhite。これは既存UI採点を変えずスタンプだけに適用する明示基準。\n\n【ログの取得方法】\npublic.chokomana_learning_catalog：source_app,entry_type,entry_id,content_version の既存一意制約。entry_type=menu/skill/question。payload JSONBに定義。版は追記し、同版上書きしない。\npublic.chokomana_learning_events：イベント台帳。source_app=geometry＋検証済みprofile_idで取得。event_idで重複排除。\npublic.chokomana_learning_response_facts：既存ビュー。メニュー・難易度・技能配列・初回／再回答・正誤・回答前支援を結合して読める。\npublic.chokomana_learning_duration_estimates：既存ビュー。学習者×アプリ×メニュー×難易度×教材版×設定条件ごとの完了時間中央値。直近10件、有効3件以上で measured_estimate_available。3件未満の中央値は参考値で、確定目安にはしない。\n集約側の本人認証・サーバー所有者検証は必須。任意のURL profile_idを本人確認にしない。既存RLSは authenticated の auth.uid() と自分のprofile_idを照合。集約側がservice_roleを使う場合も、先に既存の本人確認を行い自分のIDで絞る。\n例（サーバー側のパラメータ指定、:profile は検証済みID）:\n SELECT entry_type,entry_id,content_version,payload FROM public.chokomana_learning_catalog WHERE source_app='geometry' AND entry_type IN ('menu','skill');\n SELECT * FROM public.chokomana_learning_response_facts WHERE profile_id=:profile AND source_app='geometry';\n SELECT *,median_duration_ms/1000.0 AS median_seconds,measured_estimated_duration_ms/1000.0 AS estimate_seconds FROM public.chokomana_learning_duration_estimates WHERE profile_id=:profile AND source_app='geometry';\n SELECT event_id,attempt_id,occurrence_id,question_id,event_type,occurred_at,payload FROM public.chokomana_learning_events WHERE profile_id=:profile AND source_app='geometry' ORDER BY occurred_at,event_id;\nAPI取得では1000件などのレスポンス上限で打ち切らずページングする。クライアントへサービスキーを渡さない。question台帳の正解定義はサーバー用。一般公開読取を広げない。\n\n【進度・時間の解釈】\nsession_started：menu/category/difficulty/モード/予定問題数/設定/開始。session_ended：completed/abandoned等・出題数・回答数・終了。\nitem_presented：技能・順番・再挑戦の親・選択肢順・既知の答え露出。response_submitted：初回正誤、選択ID、再回答番号、回答前の支援、実学習待ち時間。理由回答は現UIにないためnull。\nsupport_used：図のヒント表示／AIまたは既存参照テキストの受信表示／回答後の解説／音声を区別。リクエストだけと実際の表示は別。親の支援は観測できずnull。\nlearning_activity：意味のある図形操作の開始・終了と到達状態。連続座標の全件保存はせず、操作だけで理解済みと判定しない。\n初回正解率＝親のない出題でresponse_index=1、automatic、answeredの正誤。ヒントありも含むため、その有無を別に読む。\n独力の指標では既往の答え露出・親支援などの不明値を除外。現状は不明が多いため分母0もある。別類題や後日の同問を区別できる証拠を返すが、習得・得意・苦手の断定はしない。中断の未回答は誤答にしない。\n\ntime_interval_closed：performance.now()を使い、学習できる表示から計測。UTCのstart_at/end_at、elapsed_ms、active_ms、excluded_ms、phaseを保存。\nphaseはthinking/answering/exploration/prompt/feedback等。回答後解説はfeedback。音声再生はpromptまたはfeedback。思考中の無操作を除外しない。\n非表示・明示休憩・blocking_waitを分離。現在のAIヒント通信中も図形を触れるのでblocking_waitにはしない。観測できない待ちを推測で作らない。明示休憩は計測APIに用意し、既存画面に不要な休憩ボタンは追加しない。\n10秒ごと＋操作・表示切替・終了時に区間を閉じる。未完了／中断の確定区間も当日の学習量に含める。\n集約側で「当日の実学習時間」を求める際は、同じprofile_idの全アプリから有効なactive区間を取得し、日付境界（Asia/Tokyo）で分割して、重なる[start_at,end_at)を和集合にして秒換算する。attempt合計やアプリ別秒数の単純加算はしない。active_ms=elapsed_msの実測区間だけを正確な区間として使い、混在・unknownは別枠。既存durationビューはメニュー別目安用で、一日の全体合計用ではない。\n再読み込みでは同じattempt/occurrenceを復元しsegmentを新しくする。中断中の空白時間は加算しない。復元後はpartialとして明記し、有効完了中央値から除く。Web Locksで同一attemptの複数タブ復元を防ぎ、未対応ブラウザは15秒リースを利用。別タブで別attemptを開始した重複時間は上記の和集合で除く。\n強制終了・OS停止・タブの破棄では最終区間が残らず、通常最大約10秒＋ブラウザ遅延分の欠測があり得る。時刻変更・スリープによる5秒超の時計差はpartial。計測精度は端末・ブラウザ依存。閉じられたタブは自力でsession_endedを確実送信できないので、終了イベントがないものは未完了として扱う。欠測を実測として補完しない。\n\n【教材メニュー・目安】\nメニューのskill_ids/available_skill_ids、難易度順、次級next_menu_idsを台帳へ保存。前提技能・対象年齢の根拠は未設定(null)。先の級は候補のみで、全技能の前提関係を捏造しない。\n初期目安 estimated_duration_ms=180000（180秒）は4問×45秒の運用上の仮設定。duration_basis='provisional'、sample_count=0。実測・科学的推奨時間ではない。1〜3問の復習では実際の問題数も併記し、4問の初期値を確定所要時間として扱わない。\n直接メニュー起動は未対応。supports_direct_launch=false、launch_urlは任意設定、selection_instructionsで「チャレンジまたは苦手克服→級選択」。現在の起動方式は変更しない。\n\n【識別・未送信記録・失敗時】\n別ドメインのlocalStorage共有を仮定しない。cm_launchはランダムな短寿命・一回限りの既存チケット。サーバーが既存chokomana_claim_learning_deviceで検証し、端末のランダム証明のハッシュをgeometry名義で対応付ける。URLからチケットを取り除き、キーや生チケットをブラウザログへ出さない。\n別の子どもはちょこまなで選び直して新しい起動チケットから開く。新チケットで新しいローカル学習者領域を作り、他タブの学習者はsessionStorageの識別を維持。以前の未連携記録を新しい子どもへ自動帰属させない。\nブラウザ変更・端末変更・保存削除時は、ちょこまなから開き直す。消した未送信履歴は復元できない。共有端末で以前の図形タブをそのまま渡すと以前の学習者なので、子どもの切替は必ずちょこまな側で行う。匿名認証や全員共通の固定IDは追加しない。\nIndexedDBにイベントを追記し、件数で切り捨てない。ACK後も原記録を残し、未送信マークだけ解除。1バッチ25件、通常約1.2秒のポーリング、未連携は30秒、通信失敗は最大5分まで後退。同じイベントID／attempt_idで再送。\n片方だけ保存できたときも再送で補う。メダル待ちも別途保持し、DB再取得で確認してから保存済みにする。既存UIの同期表示と追加詳細ログの同期状態は別。\n容量不足・保存不可時は未保存ありと表示し、既存学習を止めない。IndexedDB不可時はlocalStorageへ退避。両方不可ならメモリに一時保持されるが再読み込みで消えるため、保存済みとは扱わない。通常のブラウザによるサイトデータ削除・ストレージ退避では永続性を保証できない。\n旧 geometry_attempts_v1 はそのまま残す。旧記録の補助変換は端末別のlegacy_import領域に置き、本人不明なので共通DBへ自動移送しない。欠けた初回正誤・時間・支援情報を推測しない。\n\n【テスト結果と未確認事項】\nローカルStreamlit＋Chromium（390×850、タッチ設定）の実動作：4問完了、初回誤答→再挑戦正解、ヒント／解説表示、初回3/4で銀、未連携表示、実施ID・出題IDを維持した再読み込み、休憩・非表示区間、途中終了の記録、トップのリンクを確認。メダル保存ACKを模擬して獲得表示へ切り替わることも確認。ACKによって元イベントが削除・変更されないこと、複製したタブが同じ実施を復元しないこと、新しい起動マーカーで学習者領域が分離されること、ストレージ障害を模擬しても学習を続けられることを検証。新マーカーによる分離テストは本人認証成功の実証ではない。\nPython模擬通信：同じ完了の重複送信、新完了の追加、中断時スタンプなし、別学習者・未検証端末拒否、通信失敗後の同ID再送、初回成績維持、ヒントと解説・再回答区別、日付境界と時間重複排除、初期目安と実測不足の区別を検証。\nSupabase実接続：共通テーブル・権限・一意制約・識別RPCを確認。追加した図形RPCへブラウザテスト由来の検証済みイベントをトランザクション内で送信。同ID再送は重複せず、内容違いは拒否。既存スタンプの同一attempt一意性、anon実行不可、本人と他人のRLS読取を検証し全テストデータをロールバック。新RPCに関する追加セキュリティ警告なし。\n模擬のdont_know/skipped/timed_outは共通仕様の値検証のみ。現UIにない選択肢を追加したり、そのイベントが発生したと偽装していない。\n未確認：実運用のちょこまな起動→デプロイ済み図形→実際のサービスキー経由REST保存までの一連動作、実際の子ども・スマートフォン実機での音声／ストレージ挙動。既存音声の発話内容・設定・待ち時間は維持したが実機の発音・音質は未確認。GitHub・Streamlitへはまだ反映していない。\n集約側の変更は今回なし。既存の起動チケット／スタンプ一覧を利用する。詳細ログからの計画生成・全アプリ時間の和集合・未完了の扱い・この教材台帳の表示は集約側で必要に応じて対応する範囲。年齢×10分を推奨時間として表示せず、継続や使い切りを強制しない。\n"
 CHOKOMANA_SAMPLE = '{\n  "sample_kind": "captured_browser_test_not_child_production_data",\n  "specification_id": "chokomana.learning.v1",\n  "schema_version": 1,\n  "source_app": "geometry",\n  "exported_at": "2026-11-09T15:06:38.889Z",\n  "identity_status": "unlinked",\n  "content_version": "geometry.course.a9b487d431433b703627",\n  "events": [\n    {\n      "schema_version": 1,\n      "event_id": "3d087098-a74c-4365-b74d-91c9ef0e933a",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": null,\n      "question_id": null,\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 1,\n      "occurred_at": "2026-11-09T15:06:37.119Z",\n      "event_type": "session_started",\n      "payload": {\n        "menu_id": "geometry.level.beginner",\n        "category_id": "geometry",\n        "difficulty_id": "beginner",\n        "progression_group_id": "geometry.course",\n        "mode": "challenge",\n        "original_mode": "challenge",\n        "planned_question_count": 4,\n        "settings_snapshot": {\n          "voice": false,\n          "display_age": null,\n          "kanji_level": null,\n          "time_limit_ms": null,\n          "input_method": "choice"\n        },\n        "trigger": "free",\n        "plan_item_id": null,\n        "parent_attempt_id": null,\n        "local_learner_id": "58222702-8d8d-4dbe-a174-06351075fc93",\n        "identity_link_version": null\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "f05805e2-cf61-45c8-811a-fa27cbb3b203",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "c47bfa2a-fb5c-482a-8705-be121c627ca9",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 2,\n      "occurred_at": "2026-11-09T15:06:37.137Z",\n      "event_type": "item_presented",\n      "payload": {\n        "question_family_id": "geometry.sides",\n        "skill_ids": [\n          "geometry.sides"\n        ],\n        "question_content_version": "geometry.course.a9b487d431433b703627",\n        "position": 1,\n        "presentation_kind": "new",\n        "parent_occurrence_id": null,\n        "retry_index": 0,\n        "answer_exposed_before": null,\n        "support_snapshot": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "item_settings": {\n          "voice": false,\n          "display_age": null,\n          "kanji_level": null,\n          "time_limit_ms": null,\n          "input_method": "choice"\n        },\n        "choice_order": [\n          "choice.e844fc1f669f5ffc3b314082",\n          "choice.c1ffd68427a14d76323ca17a",\n          "choice.c5847d20759cdb3c6c390cac",\n          "choice.00e8bf3578e2fb86233bf02c"\n        ],\n        "related_material_id": "geometry.figure.6a92b704f9d74d1f2fbf8b0d",\n        "input_method": "choice",\n        "interactive_at": "2026-11-09T15:06:37.137Z",\n        "answer_acceptance_at": "2026-11-09T15:06:37.137Z",\n        "lifetime_first_seen": "unknown",\n        "reason_assessment_method": "unscored"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "5b71f4c8-3573-4c03-a1b0-eb1ae00f9d70",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "c47bfa2a-fb5c-482a-8705-be121c627ca9",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 3,\n      "occurred_at": "2026-11-09T15:06:37.214Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "thinking",\n        "start_at": "2026-11-09T15:06:37.137Z",\n        "end_at": "2026-11-09T15:06:37.214Z",\n        "elapsed_ms": 77,\n        "active_ms": 77,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "5407cc90-ddea-4eab-b02c-804fa2f4ac51",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "c47bfa2a-fb5c-482a-8705-be121c627ca9",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 4,\n      "occurred_at": "2026-11-09T15:06:37.256Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "answering",\n        "start_at": "2026-11-09T15:06:37.214Z",\n        "end_at": "2026-11-09T15:06:37.256Z",\n        "elapsed_ms": 42,\n        "active_ms": 42,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "13ed7ab4-3e4f-48e2-86db-27ac646f2685",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "c47bfa2a-fb5c-482a-8705-be121c627ca9",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 5,\n      "occurred_at": "2026-11-09T15:06:37.256Z",\n      "event_type": "response_submitted",\n      "payload": {\n        "response_id": "090ae03f-4bc0-4acc-8922-e92d6d20507f",\n        "response_index": 1,\n        "substep_id": null,\n        "response_value": {\n          "choice_id": "choice.e844fc1f669f5ffc3b314082"\n        },\n        "response_status": "answered",\n        "input_method": "choice",\n        "assessment_method": "automatic",\n        "is_correct": false,\n        "correctness_basis": "existing_geometry_choice_index",\n        "rubric_id": null,\n        "rubric_version": null,\n        "evaluator_version": "geometry.choice.v12",\n        "support_before_response": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "answer_latency_ms": 119,\n        "timing_quality": "complete",\n        "speech_status": "not_used",\n        "supersedes_response_id": null,\n        "reason_response": null,\n        "observed_error_code": null,\n        "inferred_error": null,\n        "latency_basis": "active_time_since_interactive_item_including_prompt_and_exploration"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "df0f2126-8835-455b-a6d2-bdf7ee919b92",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "c47bfa2a-fb5c-482a-8705-be121c627ca9",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 6,\n      "occurred_at": "2026-11-09T15:06:37.261Z",\n      "event_type": "support_used",\n      "payload": {\n        "support_type": "explanation",\n        "substep_id": null,\n        "step": null,\n        "support_id": "feedback:090ae03f-4bc0-4acc-8922-e92d6d20507f",\n        "support_version": "geometry.support.v13",\n        "before_first_response": false,\n        "answer_revealing": true,\n        "requested_at": "2026-11-09T15:06:37.261Z",\n        "presentation_stage": "feedback",\n        "provider": null\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "072bda4b-d553-4271-87d6-1ddd967c38d2",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "c47bfa2a-fb5c-482a-8705-be121c627ca9",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 7,\n      "occurred_at": "2026-11-09T15:06:37.365Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "feedback",\n        "start_at": "2026-11-09T15:06:37.256Z",\n        "end_at": "2026-11-09T15:06:37.365Z",\n        "elapsed_ms": 109,\n        "active_ms": 109,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "bfe273e6-c783-4348-b38b-497f67f151fb",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "cd72e870-4c50-4e5b-abcf-65714efeec15",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 8,\n      "occurred_at": "2026-11-09T15:06:37.367Z",\n      "event_type": "item_presented",\n      "payload": {\n        "question_family_id": "geometry.sides",\n        "skill_ids": [\n          "geometry.sides"\n        ],\n        "question_content_version": "geometry.course.a9b487d431433b703627",\n        "position": 1,\n        "presentation_kind": "retry",\n        "parent_occurrence_id": "c47bfa2a-fb5c-482a-8705-be121c627ca9",\n        "retry_index": 1,\n        "answer_exposed_before": true,\n        "support_snapshot": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": true,\n          "answer_seen": true,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "item_settings": {\n          "voice": false,\n          "display_age": null,\n          "kanji_level": null,\n          "time_limit_ms": null,\n          "input_method": "choice"\n        },\n        "choice_order": [\n          "choice.e844fc1f669f5ffc3b314082",\n          "choice.c1ffd68427a14d76323ca17a",\n          "choice.c5847d20759cdb3c6c390cac",\n          "choice.00e8bf3578e2fb86233bf02c"\n        ],\n        "related_material_id": "geometry.figure.6a92b704f9d74d1f2fbf8b0d",\n        "input_method": "choice",\n        "interactive_at": "2026-11-09T15:06:37.367Z",\n        "answer_acceptance_at": "2026-11-09T15:06:37.367Z",\n        "lifetime_first_seen": "unknown",\n        "reason_assessment_method": "unscored"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "95e8543c-4a03-41cb-82b4-e807974c0987",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "cd72e870-4c50-4e5b-abcf-65714efeec15",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 9,\n      "occurred_at": "2026-11-09T15:06:37.448Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "thinking",\n        "start_at": "2026-11-09T15:06:37.368Z",\n        "end_at": "2026-11-09T15:06:37.448Z",\n        "elapsed_ms": 80,\n        "active_ms": 80,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "9d2a9747-5806-4e00-a342-d2e50a7250fc",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "cd72e870-4c50-4e5b-abcf-65714efeec15",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 10,\n      "occurred_at": "2026-11-09T15:06:37.496Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "answering",\n        "start_at": "2026-11-09T15:06:37.448Z",\n        "end_at": "2026-11-09T15:06:37.496Z",\n        "elapsed_ms": 48,\n        "active_ms": 48,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "89a32f32-234e-4557-8e05-21be198a21ee",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "cd72e870-4c50-4e5b-abcf-65714efeec15",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 11,\n      "occurred_at": "2026-11-09T15:06:37.496Z",\n      "event_type": "response_submitted",\n      "payload": {\n        "response_id": "2993c040-ae80-49b2-a2e6-400ba58b64af",\n        "response_index": 1,\n        "substep_id": null,\n        "response_value": {\n          "choice_id": "choice.00e8bf3578e2fb86233bf02c"\n        },\n        "response_status": "answered",\n        "input_method": "choice",\n        "assessment_method": "automatic",\n        "is_correct": true,\n        "correctness_basis": "existing_geometry_choice_index",\n        "rubric_id": null,\n        "rubric_version": null,\n        "evaluator_version": "geometry.choice.v12",\n        "support_before_response": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": true,\n          "answer_seen": true,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "answer_latency_ms": 128,\n        "timing_quality": "complete",\n        "speech_status": "not_used",\n        "supersedes_response_id": null,\n        "reason_response": null,\n        "observed_error_code": null,\n        "inferred_error": null,\n        "latency_basis": "active_time_since_interactive_item_including_prompt_and_exploration"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "9448eedb-5559-4a03-bb95-fa283ced30f9",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "cd72e870-4c50-4e5b-abcf-65714efeec15",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 12,\n      "occurred_at": "2026-11-09T15:06:37.498Z",\n      "event_type": "support_used",\n      "payload": {\n        "support_type": "explanation",\n        "substep_id": null,\n        "step": null,\n        "support_id": "feedback:2993c040-ae80-49b2-a2e6-400ba58b64af",\n        "support_version": "geometry.support.v13",\n        "before_first_response": false,\n        "answer_revealing": true,\n        "requested_at": "2026-11-09T15:06:37.498Z",\n        "presentation_stage": "feedback",\n        "provider": null\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "bd4dcc1c-1d08-4ff7-b5cb-59786fb85f85",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "cd72e870-4c50-4e5b-abcf-65714efeec15",\n      "question_id": "geometry.sides.d7dc36421d9646a8897db1cf",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 13,\n      "occurred_at": "2026-11-09T15:06:37.567Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "feedback",\n        "start_at": "2026-11-09T15:06:37.496Z",\n        "end_at": "2026-11-09T15:06:37.567Z",\n        "elapsed_ms": 71,\n        "active_ms": 71,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "7ff70a33-85ce-43e6-8148-0db5b0becea5",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 14,\n      "occurred_at": "2026-11-09T15:06:37.574Z",\n      "event_type": "item_presented",\n      "payload": {\n        "question_family_id": "geometry.compose",\n        "skill_ids": [\n          "geometry.compose"\n        ],\n        "question_content_version": "geometry.course.a9b487d431433b703627",\n        "position": 2,\n        "presentation_kind": "new",\n        "parent_occurrence_id": null,\n        "retry_index": 0,\n        "answer_exposed_before": null,\n        "support_snapshot": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "item_settings": {\n          "voice": false,\n          "display_age": null,\n          "kanji_level": null,\n          "time_limit_ms": null,\n          "input_method": "choice"\n        },\n        "choice_order": [\n          "choice.af9c14989ecdc562307c343e",\n          "choice.d6cb11301776bb5fb14c2993",\n          "choice.f02225bf8e06114a77b0c434"\n        ],\n        "related_material_id": "geometry.figure.59e21399688da02093512c1c",\n        "input_method": "choice",\n        "interactive_at": "2026-11-09T15:06:37.574Z",\n        "answer_acceptance_at": "2026-11-09T15:06:37.574Z",\n        "lifetime_first_seen": "unknown",\n        "reason_assessment_method": "unscored"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "5dda7757-c2e0-4296-a9c5-f6a1475e1189",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 15,\n      "occurred_at": "2026-11-09T15:06:37.621Z",\n      "event_type": "learning_activity",\n      "payload": {\n        "activity_type": "hint_requested",\n        "substep_id": null,\n        "result": {\n          "request_token": "589e77ed-4b00-4fad-82a9-ad5aced05b11",\n          "step": 1\n        },\n        "observation_basis": "request_only; text_not_yet_received"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "f2bb482e-6f6a-4487-ab97-809e791a8161",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 16,\n      "occurred_at": "2026-11-09T15:06:37.621Z",\n      "event_type": "support_used",\n      "payload": {\n        "support_type": "hint",\n        "substep_id": null,\n        "step": 1,\n        "support_id": "589e77ed-4b00-4fad-82a9-ad5aced05b11",\n        "support_version": "geometry.support.v13",\n        "before_first_response": true,\n        "answer_revealing": false,\n        "requested_at": "2026-11-09T15:06:37.621Z",\n        "presentation_stage": "visual",\n        "provider": null\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "a124b8e0-8bd8-4f19-aec8-3734c41de87c",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 17,\n      "occurred_at": "2026-11-09T15:06:37.621Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "thinking",\n        "start_at": "2026-11-09T15:06:37.574Z",\n        "end_at": "2026-11-09T15:06:37.621Z",\n        "elapsed_ms": 47,\n        "active_ms": 47,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "e7c8108d-0ad5-4109-b2f7-c7ff4de7b2f1",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 18,\n      "occurred_at": "2026-11-09T15:06:37.789Z",\n      "event_type": "support_used",\n      "payload": {\n        "support_type": "hint",\n        "substep_id": null,\n        "step": 1,\n        "support_id": "589e77ed-4b00-4fad-82a9-ad5aced05b11",\n        "support_version": "geometry.support.v13",\n        "before_first_response": true,\n        "answer_revealing": false,\n        "requested_at": "2026-11-09T15:06:37.789Z",\n        "presentation_stage": "text",\n        "provider": "reference"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "9872a255-8165-40e0-9ce1-419022ee5eb4",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 19,\n      "occurred_at": "2026-11-09T15:06:38.265Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "thinking",\n        "start_at": "2026-11-09T15:06:37.621Z",\n        "end_at": "2026-11-09T15:06:38.264Z",\n        "elapsed_ms": 643,\n        "active_ms": 643,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "2d6c50fa-5194-432e-9c6f-ba19f33632c6",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 20,\n      "occurred_at": "2026-11-09T15:06:38.313Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "answering",\n        "start_at": "2026-11-09T15:06:38.265Z",\n        "end_at": "2026-11-09T15:06:38.313Z",\n        "elapsed_ms": 48,\n        "active_ms": 48,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "8b07c064-b907-4afb-961d-cb55fa889dbf",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 21,\n      "occurred_at": "2026-11-09T15:06:38.313Z",\n      "event_type": "response_submitted",\n      "payload": {\n        "response_id": "d392b25e-a6c9-4723-9010-6039272254a7",\n        "response_index": 1,\n        "substep_id": null,\n        "response_value": {\n          "choice_id": "choice.af9c14989ecdc562307c343e"\n        },\n        "response_status": "answered",\n        "input_method": "choice",\n        "assessment_method": "automatic",\n        "is_correct": true,\n        "correctness_basis": "existing_geometry_choice_index",\n        "rubric_id": null,\n        "rubric_version": null,\n        "evaluator_version": "geometry.choice.v12",\n        "support_before_response": {\n          "hint_count": 1,\n          "max_hint_step": 1,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "answer_latency_ms": 738,\n        "timing_quality": "complete",\n        "speech_status": "not_used",\n        "supersedes_response_id": null,\n        "reason_response": null,\n        "observed_error_code": null,\n        "inferred_error": null,\n        "latency_basis": "active_time_since_interactive_item_including_prompt_and_exploration"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "68b34fcd-b66d-4af1-a4e8-376bf9ed0134",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 22,\n      "occurred_at": "2026-11-09T15:06:38.316Z",\n      "event_type": "support_used",\n      "payload": {\n        "support_type": "explanation",\n        "substep_id": null,\n        "step": null,\n        "support_id": "feedback:d392b25e-a6c9-4723-9010-6039272254a7",\n        "support_version": "geometry.support.v13",\n        "before_first_response": false,\n        "answer_revealing": true,\n        "requested_at": "2026-11-09T15:06:38.316Z",\n        "presentation_stage": "feedback",\n        "provider": null\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "1ee70b5b-e354-4a06-8a15-5ed985fac72d",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a846f058-61ad-4829-a886-3f7bf7ab27b9",\n      "question_id": "geometry.compose.e8ffaf7e5417bdbabf736a6b",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 23,\n      "occurred_at": "2026-11-09T15:06:38.364Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "feedback",\n        "start_at": "2026-11-09T15:06:38.313Z",\n        "end_at": "2026-11-09T15:06:38.363Z",\n        "elapsed_ms": 50,\n        "active_ms": 50,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "f01748ba-6022-4c07-b022-ffd1340b8b30",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "5f79e6bd-d056-4f2b-bbce-572400fcd6cd",\n      "question_id": "geometry.equal_sides.f2f70f91cd4587098a45e826",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 24,\n      "occurred_at": "2026-11-09T15:06:38.369Z",\n      "event_type": "item_presented",\n      "payload": {\n        "question_family_id": "geometry.equal_sides",\n        "skill_ids": [\n          "geometry.equal_sides"\n        ],\n        "question_content_version": "geometry.course.a9b487d431433b703627",\n        "position": 3,\n        "presentation_kind": "new",\n        "parent_occurrence_id": null,\n        "retry_index": 0,\n        "answer_exposed_before": null,\n        "support_snapshot": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "item_settings": {\n          "voice": false,\n          "display_age": null,\n          "kanji_level": null,\n          "time_limit_ms": null,\n          "input_method": "choice"\n        },\n        "choice_order": [\n          "choice.549331c4bf84d81e44ade554",\n          "choice.71c93cca71c3f71d7364f6f7",\n          "choice.5aaac9302f2f5ae1c8832a7f"\n        ],\n        "related_material_id": "geometry.figure.e8564e86f50cfd5b2dd16b55",\n        "input_method": "choice",\n        "interactive_at": "2026-11-09T15:06:38.369Z",\n        "answer_acceptance_at": "2026-11-09T15:06:38.369Z",\n        "lifetime_first_seen": "unknown",\n        "reason_assessment_method": "unscored"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "a4178dac-5361-491e-8db8-3305886055a7",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "5f79e6bd-d056-4f2b-bbce-572400fcd6cd",\n      "question_id": "geometry.equal_sides.f2f70f91cd4587098a45e826",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 25,\n      "occurred_at": "2026-11-09T15:06:38.429Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "thinking",\n        "start_at": "2026-11-09T15:06:38.369Z",\n        "end_at": "2026-11-09T15:06:38.429Z",\n        "elapsed_ms": 60,\n        "active_ms": 60,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "b74f31e2-df5b-476e-891b-f2f79797ebed",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "5f79e6bd-d056-4f2b-bbce-572400fcd6cd",\n      "question_id": "geometry.equal_sides.f2f70f91cd4587098a45e826",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 26,\n      "occurred_at": "2026-11-09T15:06:38.466Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "answering",\n        "start_at": "2026-11-09T15:06:38.429Z",\n        "end_at": "2026-11-09T15:06:38.466Z",\n        "elapsed_ms": 37,\n        "active_ms": 37,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "7ecffde5-1dc8-4c5d-b428-252ce7e96382",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "5f79e6bd-d056-4f2b-bbce-572400fcd6cd",\n      "question_id": "geometry.equal_sides.f2f70f91cd4587098a45e826",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 27,\n      "occurred_at": "2026-11-09T15:06:38.466Z",\n      "event_type": "response_submitted",\n      "payload": {\n        "response_id": "def6609d-c852-4271-b05f-4d9a9823625e",\n        "response_index": 1,\n        "substep_id": null,\n        "response_value": {\n          "choice_id": "choice.71c93cca71c3f71d7364f6f7"\n        },\n        "response_status": "answered",\n        "input_method": "choice",\n        "assessment_method": "automatic",\n        "is_correct": true,\n        "correctness_basis": "existing_geometry_choice_index",\n        "rubric_id": null,\n        "rubric_version": null,\n        "evaluator_version": "geometry.choice.v12",\n        "support_before_response": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "answer_latency_ms": 97,\n        "timing_quality": "complete",\n        "speech_status": "not_used",\n        "supersedes_response_id": null,\n        "reason_response": null,\n        "observed_error_code": null,\n        "inferred_error": null,\n        "latency_basis": "active_time_since_interactive_item_including_prompt_and_exploration"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "1c17b675-3fa1-43d9-83ee-2fa2ce1ebf81",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "5f79e6bd-d056-4f2b-bbce-572400fcd6cd",\n      "question_id": "geometry.equal_sides.f2f70f91cd4587098a45e826",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 28,\n      "occurred_at": "2026-11-09T15:06:38.468Z",\n      "event_type": "support_used",\n      "payload": {\n        "support_type": "explanation",\n        "substep_id": null,\n        "step": null,\n        "support_id": "feedback:def6609d-c852-4271-b05f-4d9a9823625e",\n        "support_version": "geometry.support.v13",\n        "before_first_response": false,\n        "answer_revealing": true,\n        "requested_at": "2026-11-09T15:06:38.468Z",\n        "presentation_stage": "feedback",\n        "provider": null\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "3ba2e36f-0345-4557-ad56-9260d6d0e3d6",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "5f79e6bd-d056-4f2b-bbce-572400fcd6cd",\n      "question_id": "geometry.equal_sides.f2f70f91cd4587098a45e826",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 29,\n      "occurred_at": "2026-11-09T15:06:38.514Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "feedback",\n        "start_at": "2026-11-09T15:06:38.466Z",\n        "end_at": "2026-11-09T15:06:38.514Z",\n        "elapsed_ms": 48,\n        "active_ms": 48,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "b4f810a9-52fc-481e-9d25-6c4fb019865c",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n      "question_id": "geometry.right_corner.c8a4efc2cea6d9d216b1f56d",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 30,\n      "occurred_at": "2026-11-09T15:06:38.517Z",\n      "event_type": "item_presented",\n      "payload": {\n        "question_family_id": "geometry.right_corner",\n        "skill_ids": [\n          "geometry.right_corner"\n        ],\n        "question_content_version": "geometry.course.a9b487d431433b703627",\n        "position": 4,\n        "presentation_kind": "new",\n        "parent_occurrence_id": null,\n        "retry_index": 0,\n        "answer_exposed_before": null,\n        "support_snapshot": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "item_settings": {\n          "voice": false,\n          "display_age": null,\n          "kanji_level": null,\n          "time_limit_ms": null,\n          "input_method": "choice"\n        },\n        "choice_order": [\n          "choice.c2e8c0cc2e73b9bd1ba9ef19",\n          "choice.798640599597df7a8daa32b1",\n          "choice.955cca1ceba45052d85984d3"\n        ],\n        "related_material_id": "geometry.figure.9e519f5be2a5dd67d8e5e7d5",\n        "input_method": "choice",\n        "interactive_at": "2026-11-09T15:06:38.517Z",\n        "answer_acceptance_at": "2026-11-09T15:06:38.517Z",\n        "lifetime_first_seen": "unknown",\n        "reason_assessment_method": "unscored"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "91fd1218-d731-4424-8e7d-48e3d736477f",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n      "question_id": "geometry.right_corner.c8a4efc2cea6d9d216b1f56d",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 31,\n      "occurred_at": "2026-11-09T15:06:38.565Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "thinking",\n        "start_at": "2026-11-09T15:06:38.517Z",\n        "end_at": "2026-11-09T15:06:38.565Z",\n        "elapsed_ms": 48,\n        "active_ms": 48,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "f0c363b0-e00d-435b-a444-1a3c81688830",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n      "question_id": "geometry.right_corner.c8a4efc2cea6d9d216b1f56d",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 32,\n      "occurred_at": "2026-11-09T15:06:38.612Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "answering",\n        "start_at": "2026-11-09T15:06:38.565Z",\n        "end_at": "2026-11-09T15:06:38.612Z",\n        "elapsed_ms": 47,\n        "active_ms": 47,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "b9ee82b8-dcbf-4efb-a4ce-edd8748990bb",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n      "question_id": "geometry.right_corner.c8a4efc2cea6d9d216b1f56d",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 33,\n      "occurred_at": "2026-11-09T15:06:38.612Z",\n      "event_type": "response_submitted",\n      "payload": {\n        "response_id": "93af6285-9342-49af-844f-5774ecd7d9fb",\n        "response_index": 1,\n        "substep_id": null,\n        "response_value": {\n          "choice_id": "choice.c2e8c0cc2e73b9bd1ba9ef19"\n        },\n        "response_status": "answered",\n        "input_method": "choice",\n        "assessment_method": "automatic",\n        "is_correct": true,\n        "correctness_basis": "existing_geometry_choice_index",\n        "rubric_id": null,\n        "rubric_version": null,\n        "evaluator_version": "geometry.choice.v12",\n        "support_before_response": {\n          "hint_count": 0,\n          "max_hint_step": 0,\n          "explanation_seen": false,\n          "answer_seen": false,\n          "worked_example_seen": false,\n          "parent_help": null\n        },\n        "answer_latency_ms": 95,\n        "timing_quality": "complete",\n        "speech_status": "not_used",\n        "supersedes_response_id": null,\n        "reason_response": null,\n        "observed_error_code": null,\n        "inferred_error": null,\n        "latency_basis": "active_time_since_interactive_item_including_prompt_and_exploration"\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "079a6ade-c148-4828-ae82-73d447f7913f",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n      "question_id": "geometry.right_corner.c8a4efc2cea6d9d216b1f56d",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 34,\n      "occurred_at": "2026-11-09T15:06:38.614Z",\n      "event_type": "support_used",\n      "payload": {\n        "support_type": "explanation",\n        "substep_id": null,\n        "step": null,\n        "support_id": "feedback:93af6285-9342-49af-844f-5774ecd7d9fb",\n        "support_version": "geometry.support.v13",\n        "before_first_response": false,\n        "answer_revealing": true,\n        "requested_at": "2026-11-09T15:06:38.614Z",\n        "presentation_stage": "feedback",\n        "provider": null\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "68512120-2e8e-43d4-a739-5167f3f621c1",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n      "question_id": "geometry.right_corner.c8a4efc2cea6d9d216b1f56d",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 35,\n      "occurred_at": "2026-11-09T15:06:38.663Z",\n      "event_type": "time_interval_closed",\n      "payload": {\n        "phase": "feedback",\n        "start_at": "2026-11-09T15:06:38.612Z",\n        "end_at": "2026-11-09T15:06:38.663Z",\n        "elapsed_ms": 51,\n        "active_ms": 51,\n        "excluded_ms": {\n          "hidden": 0,\n          "explicit_pause": 0,\n          "blocking_wait": 0\n        },\n        "exclusion_reason": null,\n        "timing_quality": "complete",\n        "window_instance_id": "511f01a1-a912-4a79-a6b1-7df84633f0a8",\n        "substep_id": null,\n        "clock_drift_detected": false\n      }\n    },\n    {\n      "schema_version": 1,\n      "event_id": "f9bd3483-3c0f-4cac-a97d-8bfbc104ba39",\n      "profile_id": null,\n      "source_app": "geometry",\n      "app_version": "13",\n      "content_version": "geometry.course.a9b487d431433b703627",\n      "attempt_id": "7b54793a-96af-4704-951f-cbdff58c88aa",\n      "occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n      "question_id": "geometry.right_corner.c8a4efc2cea6d9d216b1f56d",\n      "segment_id": "20bc802f-4a3b-48c4-970b-f031876802e9",\n      "sequence": 36,\n      "occurred_at": "2026-11-09T15:06:38.677Z",\n      "event_type": "session_ended",\n      "payload": {\n        "status": "completed",\n        "planned_question_count": 4,\n        "presented_count": 5,\n        "answered_count": 5,\n        "last_occurrence_id": "a0a1980e-935f-4af5-9215-4f0c980f0264",\n        "last_response_id": "93af6285-9342-49af-844f-5774ecd7d9fb",\n        "reason": null\n      }\n    }\n  ]\n}'
 CHOKOMANA_SETUP_SQL = "-- Project kotoba_app (keewulninyoeylgflshb), existing common schema checked 2026-11-09 UTC.\n-- Add only the missing geometry writer. Existing shared tables/RLS are reused. Do not recreate tables or alter existing RLS/GRANTs.\nbegin;\ncreate or replace function public.chokomana_append_geometry_events_v1(p_device_hash text,p_events jsonb)\nreturns jsonb language plpgsql security invoker set search_path='' as $$\ndeclare v_profile text;v jsonb;r public.chokomana_learning_events;stored jsonb;ids jsonb:='[]';\nbegin\n if p_device_hash !~ '^[a-f0-9]{64}$' then raise exception 'invalid device proof';end if;\n select profile_id::text into v_profile from public.chokomana_device_links where device_hash=p_device_hash and source_app='geometry';\n if v_profile is null then raise exception 'unverified profile' using errcode='42501';end if;\n if jsonb_typeof(p_events)<>'array' or jsonb_array_length(p_events)>100 or pg_column_size(p_events)>1048576 then raise exception 'invalid_batch';end if;\n for v in select value from jsonb_array_elements(p_events) loop\n  if v->>'profile_id' is distinct from v_profile or v->>'source_app' is distinct from 'geometry' then raise exception 'event owner mismatch' using errcode='42501';end if;\n  if (v->>'schema_version')::int<>1 or coalesce(v->>'event_hash','') !~ '^[a-f0-9]{64}$' then raise exception 'invalid schema or hash';end if;\n  r:=jsonb_populate_record(null::public.chokomana_learning_events,v);r.received_at:=now();\n  insert into public.chokomana_learning_events select r.* on conflict(event_id) do nothing;\n  select to_jsonb(e)-'received_at' into stored from public.chokomana_learning_events e where e.event_id=r.event_id;\n  if stored is distinct from to_jsonb(r)-'received_at' then raise exception 'event_id_content_conflict' using errcode='23505';end if;\n  ids:=ids||jsonb_build_array(r.event_id);\n end loop;\n return jsonb_build_object('acked',ids);\nend $$;\nrevoke all on function public.chokomana_append_geometry_events_v1(text,jsonb) from public,anon,authenticated;\ngrant execute on function public.chokomana_append_geometry_events_v1(text,jsonb) to service_role;\ncommit;\n"
 if __name__=='__main__':
