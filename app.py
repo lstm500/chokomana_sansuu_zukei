@@ -8834,7 +8834,7 @@ def _g3_frontend(frontend):
         if frontend.count(before) != 1:
             raise RuntimeError('g3 test patch target changed: ' + before[:60])
         frontend = frontend.replace(before, after, 1)
-    return frontend.replace('>ver.54</div></main>', '>ver.62</div></main>')
+    return frontend.replace('>ver.54</div></main>', '>ver.63</div></main>')
 
 
 # 2026-12-21：まちがえた直後に「テスト」の該当単元で復習する。
