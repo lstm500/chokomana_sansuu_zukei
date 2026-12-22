@@ -7,6 +7,35 @@ Only the optional thinking-help button requests AI assistance. Without a key,
 curated lesson hints are shown; AI credentials stay on the server.
 """
 from __future__ import annotations
+# 2026-12-22：このファイルの教材づくり（下の全部）は、サーバーの起動中に1回だけ行う。
+# Streamlit は記録の保存などのたびに app.py を最初から実行し直すので、毎回組み立てると1回0.6秒以上かかる。
+# app.py を差し替えたら（更新日時・サイズが変わったら）組み立て直す。画面を出す処理 main() は毎回実行する。
+def _cm_run_main_only():
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    import streamlit as st
+
+    @st.cache_resource(max_entries=1, show_spinner=False)
+    def load(stamp):
+        spec = importlib.util.spec_from_file_location('cm_app_main', __file__)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules['cm_app_main'] = module
+        spec.loader.exec_module(module)
+        return module
+
+    info = Path(__file__).stat()
+    load((info.st_mtime_ns, info.st_size)).main()
+    st.stop()
+
+
+if __name__ == '__main__':
+    import sys as _cm_sys
+    import streamlit.runtime as _cm_runtime
+    if len(_cm_sys.argv) < 2 and _cm_runtime.exists():
+        _cm_run_main_only()
+
 import hashlib
 def cm_grade(correct,total):
     if type(correct) is not int or type(total) is not int or total<1 or not 0<=correct<=total:return 'white'
@@ -2974,6 +3003,61 @@ def _priority_select_frontend(frontend):
         frontend = frontend.replace(before, after, 1)
     return frontend
 
+def _cm_publish_page(frontend, folder, static_args=None):
+    """画面を folder に書き出す。変わらない大きな部分は別ファイルにして、ブラウザに覚えさせる（2026-12-22）。
+
+    index.html は Streamlit がキャッシュさせないので、中のプログラムは中身から名前を付けた .js に分ける。
+    static_args（教材など、いつも同じ引数）は、再描画のたびに送り直さず、画面側で受け取った引数に足す。
+    辞書どうしで名前が重なる引数は、毎回送る中身のほうを優先して1段だけ合わせる。
+    """
+    folder = Path(folder)
+    retry = ("onerror=\"try{const k='cm_asset_retry',t=Date.now();if(t-(+sessionStorage.getItem(k)||0)>20000)"
+             "{sessionStorage.setItem(k,t);location.reload()}}catch(e){}\"")
+
+    def script(name, content):
+        raw = content.encode('utf-8')
+        target = folder / f"{name}-{hashlib.sha256(raw).hexdigest()[:16]}.js"
+        if not target.exists() or target.stat().st_size != len(raw):
+            part = target.with_name(target.name + '.' + os.urandom(4).hex())
+            part.write_bytes(raw)
+            part.replace(target)
+        return f'<script charset="utf-8" src="{target.name}" {retry}></script>'
+
+    parts, position, first = [], 0, None
+    while (start := frontend.find('<script', position)) >= 0:
+        opened = frontend.index('>', start) + 1
+        closed = frontend.index('</script>', opened)
+        if first is None:
+            first = len(parts) + 1
+        parts.append(frontend[position:start])
+        body = frontend[opened:closed]
+        end = closed + len('</script>')
+        plain = frontend[start:opened] == '<script>' and len(body) > 50000
+        parts.append(script('app', body) if plain else frontend[start:end])
+        position = end
+    parts.append(frontend[position:])
+    if static_args:
+        text = json.dumps(static_args, ensure_ascii=False, separators=(',', ':'))
+        for before, after in (('\\', '\\\\'), ("'", "\\'"), ('\u2028', '\\u2028'), ('\u2029', '\\u2029')):
+            text = text.replace(before, after)
+        # いちばん先に登録するので、画面のプログラムが受け取る前に足し終わる。毎回新しい写しを渡す。
+        parts.insert(first, script('static', "(()=>{const text='" + text + """';
+addEventListener('message',event=>{
+ if(event.source!==parent||event.data?.type!=='streamlit:render'||!event.data.args)return;
+ const args=event.data.args,fixed=JSON.parse(text),plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
+ for(const key in fixed)args[key]=plain(fixed[key])&&plain(args[key])?{...fixed[key],...args[key]}:fixed[key];
+});
+})();"""))
+    part = folder / ('index.html.' + os.urandom(4).hex())
+    part.write_text(''.join(parts), encoding='utf-8')
+    part.replace(folder / 'index.html')
+
+
+# いつも同じ引数（全問題・級・問題の番号表。約2.5MB）。画面側に1回だけ渡し、再描画のたびには送らない。
+def _cm_static_args():
+    return {'bank': BANK, 'topics': TOPICS, 'levels': LEVELS, 'learning_info': {'question_meta': CM_META}}
+
+
 def get_component(packed_html):
     # 埋め込みHTMLが同じでも、後から組み込む描画処理や教材は更新される。
     return _geometry_component(packed_html, (_CM_CATALOG_STAMP, hashlib.sha256((STUDY11_JS+STUDY11_CSS).encode()).hexdigest()), CM_CONTENT_VERSION)
@@ -3196,10 +3280,11 @@ document.addEventListener('click',e=>{
             raise RuntimeError('app name patch target changed: ' + before[:40])
         frontend = frontend.replace(before, after, 1)
     # 問題と表示側の版をそろえ、古い iframe やブラウザキャッシュと区別する。
-    digest=hashlib.sha256((content_version+'\n'+frontend).encode()).hexdigest()[:16]
+    static_args=_cm_static_args()
+    digest=hashlib.sha256(('split-v1\n'+content_version+'\n'+json.dumps(static_args,ensure_ascii=False)+'\n'+frontend).encode()).hexdigest()[:16]
     path=Path(tempfile.gettempdir())/('geometry_atelier_'+digest)
     path.mkdir(parents=True,exist_ok=True)
-    (path/'index.html').write_text(frontend,encoding='utf-8')
+    _cm_publish_page(frontend,path,static_args)
     return components.declare_component('geometry_atelier_v1_'+digest,path=str(path))
 
 
@@ -11588,8 +11673,8 @@ def main_preview(config, state, preview):
     response = state.setdefault('response', {'configured': False, 'ok': True, 'message': message})
     event = get_component(PACKED_HTML)(
         level_gates=cm_level_gates(None, None), ux_server_records=[], ux_launch={'trace_id': '', 'status': 'preview', 'menu_id': '', 'stage': 'preview'},
-        graduation_result=None, plan_launch=None, bank=BANK, topics=TOPICS, levels=LEVELS, response=response,
-        learning_info={'content_version': CM_CONTENT_VERSION, 'question_meta': CM_META, 'launch_marker': None},
+        graduation_result=None, plan_launch=None, response=response,
+        learning_info={'content_version': CM_CONTENT_VERSION, 'launch_marker': None},
         preview_question=cm_preview_args(preview), key='geometry_atelier_preview', default=None)
     if not isinstance(event, dict) or event.get('request_id') == state.get('last_request'):
         return
@@ -11637,7 +11722,7 @@ def main():
         except (requests.RequestException,ValueError,TypeError,KeyError) as exc:
             gx_record('level_gates','error',error_type=type(exc).__name__)
     level_gates=state.get('level_gates') if plan_profile and state.get('level_gates_profile')==plan_profile else cm_level_gates(None,None)
-    event=get_component(PACKED_HTML)(level_gates=level_gates,ux_server_records=state.get('ux_records',[])[-150:],ux_launch={'trace_id':state.get('learning_launch_marker','')[:16],'status':'verified' if plan_profile else 'waiting_identity','menu_id':(plan_launch or {}).get('menu_id',''),'stage':'assignment_ready' if plan_launch else 'assignment_pending'},graduation_result=(state.get('graduation_result') if (state.get('graduation_result') or {}).get('profile_id')==plan_profile else None),plan_launch=plan_launch,bank=BANK,topics=TOPICS,levels=LEVELS,response=state['response'],learning_info={'content_version':CM_CONTENT_VERSION,'question_meta':CM_META,'launch_marker':state.get('learning_launch_marker')},key='geometry_atelier_'+state.get('learning_launch_marker','standalone')[:16],default=None)
+    event=get_component(PACKED_HTML)(level_gates=level_gates,ux_server_records=state.get('ux_records',[])[-150:],ux_launch={'trace_id':state.get('learning_launch_marker','')[:16],'status':'verified' if plan_profile else 'waiting_identity','menu_id':(plan_launch or {}).get('menu_id',''),'stage':'assignment_ready' if plan_launch else 'assignment_pending'},graduation_result=(state.get('graduation_result') if (state.get('graduation_result') or {}).get('profile_id')==plan_profile else None),plan_launch=plan_launch,response=state['response'],learning_info={'content_version':CM_CONTENT_VERSION,'launch_marker':state.get('learning_launch_marker')},key='geometry_atelier_'+state.get('learning_launch_marker','standalone')[:16],default=None)
     if isinstance(event,dict) and event.get('action')=='graduation_sync':
         if event.get('request_id')!=state.get('graduation_last_request'):
             state['graduation_last_request']=event.get('request_id');state['graduation_result']=cm_geometry_graduation_sync(event,state,config);st.rerun()
