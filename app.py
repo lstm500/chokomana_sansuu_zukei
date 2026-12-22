@@ -3293,11 +3293,12 @@ def _geometry_component(packed_html, source_stamp, content_version):
     for before, after in sync_patches:
         assert frontend.count(before) == 1, before
         frontend = frontend.replace(before, after, 1)
-    # 算数の単位：L はリットル、mL はミリリットルと読む（L字形の L は読み替えない）。
+    # 算数の単位：L はリットル、mL はミリリットル、dL はデシリットルと読む（L字形の L は読み替えない）。
+    # 2026-12-23：dL を追加。カタカナで渡すと端末の音声が単語として読む（アクセントは「デシリ＼ットル」。高低そのものはブラウザから指定できない）。
     # 表示は 2L450mL → 2L 450mL のように L のあとで区切る（改行されない空白）。
     unit_patches = [
         (".normalize('NFKC');\n",
-         ".normalize('NFKC');\n text=text.replace(/何\\s*mL/g,'なんミリリットル').replace(/何\\s*L(?![A-Za-z])/g,'なんリットル').replace(/(\\d)\\s*mL/g,'$1ミリリットル').replace(/(\\d)\\s*L(?![A-Za-z])/g,'$1リットル').replace(/mL/g,'ミリリットル');\n"),
+         ".normalize('NFKC');\n text=text.replace(/(?:何|なん)\\s*dL/g,'なんデシリットル').replace(/dL/g,'デシリットル').replace(/(?:何|なん)\\s*mL/g,'なんミリリットル').replace(/(?:何|なん)\\s*L(?![A-Za-z])/g,'なんリットル').replace(/(\\d)\\s*mL/g,'$1ミリリットル').replace(/(\\d)\\s*L(?![A-Za-z])/g,'$1リットル').replace(/mL/g,'ミリリットル');\n"),
         ("function esc(s){return String(s).replace(",
          "function esc(s){return String(s).replace(/([0-9何])L(?=[0-9何])/g,'$1L\\u00a0').replace("),
         ('function promptHtml(q){const e=s=>String(s).replace(',
@@ -9656,7 +9657,7 @@ def _g3_frontend(frontend):
         if frontend.count(before) != 1:
             raise RuntimeError('g3 test patch target changed: ' + before[:60])
         frontend = frontend.replace(before, after, 1)
-    return frontend.replace('>ver.54</div></main>', '>ver.86</div></main>')
+    return frontend.replace('>ver.54</div></main>', '>ver.87</div></main>')
 
 
 # 2026-12-21：まちがえた直後に「テスト」の該当単元で復習する。
