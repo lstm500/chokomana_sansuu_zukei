@@ -5014,6 +5014,102 @@ def _cm_tts_args():
         return None
 
 
+CM_PARENT_REVIEW_MENU = 'geometry.parent_review.mixed'
+
+
+def _cm_parent_review_frontend(frontend):
+    """親と学習の復習（2026-12-25）。「きょう やること」の「復習-算数」から開いたとき、
+    級・単元をまたいで復習の問題だけ（1〜6問）を続けて出す。
+
+    ・出す問題は、保護者が「一緒にやった」を押した問題と同じ種類（family）で、できれば別の数の問題。
+      その日の一覧は集約アプリが決めて public.cm_parent_reviews に残す。
+    ・回は「復習」（geometry.parent_review.mixed）として記録し、メダル・達成は図形チャレンジと同じ流れに乗せる。
+    ・1問ごとの記録には復習の印（parent_review）を付け、保存のときに元の級を付ける（正答率は元の級で数える）。
+    ・級ごとの表示や動きは問題ごとに切り替える（確認モードで1問だけ出すときと同じ）。
+    """
+    def swap(old, new):
+        nonlocal frontend
+        if frontend.count(old) != 1:
+            raise RuntimeError('parent review patch target changed: ' + old[:50])
+        frontend = frontend.replace(old, new, 1)
+
+    swap("function cmApplyGeometryPlan(a){", r"""var cmParentReviewActive=false,cmParentReviewNext=false;
+const CM_PARENT_REVIEW_MENU='geometry.parent_review.mixed';
+function cmParentReviewOn(){try{return cmParentReviewActive||geometryLearning.context()?.menu_id===CM_PARENT_REVIEW_MENU}catch(e){return cmParentReviewActive}}
+function cmParentReviewSync(q){if(q){topic=q.topic;calculationChallenge=!!q.is_calculation}}
+// 教えた問題と同じ種類・同じ級の中から1問ずつ選ぶ。できれば、教えた問題そのものではない別の数の問題にする。
+function cmParentReviewQuestions(targets){
+ const out=[],used=new Set();
+ for(const t of targets){
+  const base=BANK.find(q=>q.id===t.bank_id),family=base?base.family:t.family;
+  if(!family)continue;
+  const pool=BANK.filter(q=>q.family===family&&(!base||q.topic===base.topic)&&!used.has(q.id));
+  if(!pool.length)continue;
+  // 図形の問題には図形の問題、計算チャレンジの問題には計算チャレンジの問題を出す（なければ同じ種類の中から）。
+  const same=pool.filter(q=>base&&q.id!==base.id&&!!q.is_calculation===!!base.is_calculation);
+  const others=same.length?same:pool.filter(q=>!base||q.id!==base.id),from=others.length?others:pool;
+  const pick=from[Math.floor(Math.random()*from.length)];
+  used.add(pick.id);out.push(pick);
+  if(out.length>=6)break;
+ }
+ return out;
+}
+function cmStartParentReview(a){
+ const qs=cmParentReviewQuestions(a.review_targets);
+ if(!qs.length)return false;
+ mode='challenge';cmParentReviewActive=true;cmParentReviewNext=true;cmParentReviewSync(qs[0]);
+ geometryLearning.begin('mixed','challenge');
+ queue=qs;index=0;round=[];newQuestion();
+ return view==='question';
+}
+function cmApplyGeometryPlan(a){""")
+    swap("if(!info.ready||!(server.learning?.linked||info.linked))return;",
+         r"""if(!info.ready||!(server.learning?.linked||info.linked))return;
+ if(a.menu_id===CM_PARENT_REVIEW_MENU){
+  // 復習の一覧がまだ届いていないときは、届いてから始める。
+  if(!Array.isArray(a.review_targets))return;
+  cmPlanAssignment=a;
+  const active=geometryLearning.context();
+  if(active?.plan_item_id===a.plan_item_id&&view==='question'){cmPlanAppliedNonce=a.nonce;return}
+  try{
+   const ok=cmStartParentReview(a);
+   cmPlanAppliedNonce=a.nonce;cmPendingGeometryPlan=null;
+   cmGxLog(ok?'question_started':'unit_not_started',{status:ok?'ok':'no_available_questions',menu_id:a.menu_id,trace_id:a.nonce?.slice(0,16)});
+  }catch(e){cmParentReviewActive=false;cmParentReviewNext=false;cmGxLog('unit_start_error',{status:'error',menu_id:a.menu_id,error_type:e.name});cmPendingGeometryPlan=null}
+  return;
+ }""")
+    # 記録：回の単元を「復習」にする。
+    swap("const cmMenuId=(calculationChallenge?'geometry.calc.':'geometry.level.')+level;",
+         "const cmMenuId=cmParentReviewNext?(cmParentReviewNext=false,CM_PARENT_REVIEW_MENU):(calculationChallenge?'geometry.calc.':'geometry.level.')+level;")
+    swap("category_id:'geometry',difficulty_id:context.level,progression_group_id:String(context.menu_id).startsWith('geometry.calc.')?'geometry.calculation':'geometry.course',",
+         "category_id:context.menu_id===CM_PARENT_REVIEW_MENU?'parent_review':'geometry',difficulty_id:context.level,progression_group_id:context.menu_id===CM_PARENT_REVIEW_MENU?'geometry.parent_review':String(context.menu_id).startsWith('geometry.calc.')?'geometry.calculation':'geometry.course',")
+    swap("emit('item_presented',{question_family_id:m.question_family_id,",
+         "emit('item_presented',{...(context.menu_id===CM_PARENT_REVIEW_MENU?{parent_review:true}:{}),question_family_id:m.question_family_id,")
+    # ふだんの回を始めたら、復習の状態を消す。
+    swap("const cmOriginalStart=start;start=function(k){geometryLearning.begin(k,mode);",
+         "const cmOriginalStart=start;start=function(k){cmParentReviewActive=false;cmParentReviewNext=false;geometryLearning.begin(k,mode);")
+    # 問題ごとに、その問題の級の表示・動きに切り替える。
+    swap("const cmOriginalQuestion=newQuestion;newQuestion=function(){geometryLearning.prepareQuestion();",
+         "const cmOriginalQuestion=newQuestion;newQuestion=function(){if(cmParentReviewOn())cmParentReviewSync(queue[index]);geometryLearning.prepareQuestion();")
+    # 修了・卒業認定した問題が入っていても、復習の回は止めない。
+    swap("function cmGraduationCheckActive(){\n", "function cmGraduationCheckActive(){\n if(cmParentReviewOn())return false;\n")
+    # 結果の画面：見出しを「復習」にし、「もう一度」は出さない（同じ日の復習は1回）。
+    swap("${calculationChallenge?'計算チャレンジ · ':''}${TOPICS[topic]}</span><h2>今回の記録</h2>",
+         "${cmParentReviewActive?'復習':(calculationChallenge?'計算チャレンジ · ':'')+TOPICS[topic]}</span><h2>今回の記録</h2>")
+    swap("$('#again').onclick=()=>start(topic);", "$('#again').onclick=()=>start(topic);if(cmParentReviewActive)$('#again').hidden=true;")
+    # 問題の上の札：「復習 · 元の級 · 単元」
+    swap("${TOPICS[q.topic]} · ${esc(q.skill||'図形')} · ${mode==='review'?'復習':mode==='learn'?'学習':'チャレンジ'}</span>",
+         "${cmParentReviewOn()?'復習 · ':''}${TOPICS[q.topic]} · ${esc(q.skill||'図形')}${cmParentReviewOn()?'':' · '+(mode==='review'?'復習':mode==='learn'?'学習':'チャレンジ')}</span>")
+    # メダル：ほかの回と同じ決まり（1問も正解していない回は白）。字は「復」。
+    swap("grade=cmGrade(c,n);medals[context.attempt_id]={attempt_id:context.attempt_id,correct_count:c,total_count:n,grade,saved:false};",
+         "review=context.menu_id===CM_PARENT_REVIEW_MENU,grade=review&&c<=0?'white':cmGrade(c,n);medals[context.attempt_id]={attempt_id:context.attempt_id,correct_count:c,total_count:n,grade,saved:false,...(review?{review:true}:{})};")
+    swap("$('#dailyMedalCategory').textContent=`図形　${m.correct_count} / ${m.total_count}問（初回回答）`;",
+         "$('#dailyMedalCategory').textContent=`${m.review?'復習':'図形'}　${m.correct_count} / ${m.total_count}問（初回回答）`;"
+         "{const ch=$('#dailyMedalIcon').querySelector('.cm-stamp-char'),rd=$('#dailyMedalIcon').querySelector('.cm-stamp-reading');"
+         "if(ch)ch.textContent=m.review?'復':'数';if(rd)rd.textContent=m.review?'ふく':'すう'}")
+    return frontend
+
+
 @st.cache_resource(max_entries=4)
 def _geometry_component(packed_html, source_stamp, content_version):
     frontend = __import__('zlib').decompress(__import__('base64').b64decode(packed_html)).decode()
@@ -5234,6 +5330,7 @@ document.addEventListener('click',e=>{
         if frontend.count(before) != 1:
             raise RuntimeError('app name patch target changed: ' + before[:40])
         frontend = frontend.replace(before, after, 1)
+    frontend = _cm_parent_review_frontend(frontend)
     frontend = _cm_text_frontend(frontend)
     frontend = _cm_cloud_tts_frontend(frontend)
     # 問題と表示側の版をそろえ、古い iframe やブラウザキャッシュと区別する。
@@ -6252,6 +6349,29 @@ def cm_require_keys(p,keys):
 def cm_int(v,low=0,high=31536000000,nullable=False):
     if nullable and v is None:return
     if type(v) is not int or not low<=v<=high:raise ValueError('invalid integer measurement')
+def cm_parent_review_unit(q):
+    """復習の回の1問に付ける「元の級」（正答率を元の級で数えるため）。"""
+    unit=next(iter(q.get('menu_ids') or []),None)
+    menu=next((e['payload'] for e in CM_CATALOG if e['entry_type']=='menu' and e['entry_id']==unit),{})
+    return {'parent_review':True,'unit_menu_id':unit,'unit_category_id':menu.get('category_id'),
+            'unit_difficulty_id':menu.get('difficulty_id') or q.get('difficulty_id'),'unit_progression_group_id':menu.get('progression_group_id')}
+
+
+def cm_parent_review_targets(config,state,profile,plan_item_id,request=requests.request):
+    """「復習-算数」で出す問題の種類（その日の復習の一覧）。読めなかったときは None（画面は届くまで待つ）。"""
+    cached=state.get('parent_review_targets')
+    if isinstance(cached,dict) and cached.get('id')==plan_item_id:return cached['targets']
+    try:
+        rows=cm_rest(config,'GET','/rest/v1/cm_parent_reviews',request,params={'id':'eq.'+valid_uuid(plan_item_id),'profile_id':'eq.'+str(profile),'source_app':'eq.geometry','select':'items','limit':'1'})
+    except (requests.RequestException,ValueError,TypeError,KeyError):
+        return None
+    items=rows[0].get('items') if rows else []
+    targets=[{'bank_id':str(i.get('bank_id') or '')[:120],'family':str(i.get('family') or '')[:80]}
+             for i in (items if isinstance(items,list) else []) if isinstance(i,dict)][:6]
+    state['parent_review_targets']={'id':plan_item_id,'targets':targets}
+    return targets
+
+
 def cm_validate_events(events,profile,learner,question_versions=None):
     question_versions = CM_QUESTION_VERSIONS if question_versions is None else question_versions
     if not isinstance(events,list) or len(events)>100:raise ValueError('invalid batch size')
@@ -6283,13 +6403,14 @@ def cm_validate_events(events,profile,learner,question_versions=None):
         if len(cm_json(p).encode())>65536:raise ValueError('payload too large')
         if kind=='session_started':
             if p['local_learner_id']!=learner or p['mode'] not in ('learn','challenge','review','drill','reading_aloud','other'):raise ValueError('invalid learner/mode')
-            if p['menu_id'] not in {e['entry_id'] for e in CM_CATALOG if e['entry_type']=='menu'} and p['menu_id'] not in CM_TEST_MENUS and p['menu_id'] not in CM_EXAM_MENUS and p['menu_id'] not in CM_STUDY_MENUS and p['menu_id'] not in _CM_RETIRED8:raise ValueError('unknown menu')
+            if p['menu_id'] not in {e['entry_id'] for e in CM_CATALOG if e['entry_type']=='menu'} and p['menu_id'] not in CM_TEST_MENUS and p['menu_id'] not in CM_EXAM_MENUS and p['menu_id'] not in CM_STUDY_MENUS and p['menu_id'] not in _CM_RETIRED8 and p['menu_id']!=CM_PARENT_REVIEW_MENU:raise ValueError('unknown menu')
             cm_int(p['planned_question_count'],0,100)
         if kind=='item_presented':
             if not q or p['question_family_id']!=q['question_family_id'] or p['skill_ids']!=q['skill_ids'] or p['question_content_version']!=e['content_version']:raise ValueError('invalid presented question')
             if sorted(p['choice_order'])!=q['choice_ids'] or p['presentation_kind'] not in ('new','scheduled_repeat','retry'):raise ValueError('invalid choices/presentation')
             cm_int(p['position'],1,100);cm_int(p['retry_index'],0,10000)
             if p['parent_occurrence_id'] is not None:valid_uuid(p['parent_occurrence_id'])
+            if p.get('parent_review') is True:p.update(cm_parent_review_unit(q))
         if kind=='response_submitted':
             valid_uuid(p['response_id']);cm_int(p['response_index'],1,10000);cm_int(p['answer_latency_ms'],nullable=True)
             if p['response_status'] not in ('answered','dont_know','skipped','timed_out') or p['input_method'] not in ('keyboard','keypad','choice','speech','self_check','other'):raise ValueError('invalid response status')
@@ -6619,7 +6740,10 @@ def cm_try_stamp(config,profile,attempt_id,request=requests.request):
         if r['event_type']=='response_submitted' and r['occurrence_id'] in items and r['payload'].get('response_index')==1:answers.setdefault(r['occurrence_id'],[]).append(r)
     if set(answers)!=set(items) or any(len(v)!=1 for v in answers.values()):return False
     correct=sum(v[0]['payload'].get('is_correct') is True for v in answers.values());grade=cm_stamp_grade(correct,total)
-    row={'profile_id':profile,'source_app':'geometry','attempt_id':attempt_id,'category_key':'geometry','category_label':'図形','stamp_char':'数','reading':'すう','difficulty':start['difficulty_id'],'correct_count':correct,'total_count':total,'grade':grade,'finished_at':min(r['occurred_at'] for r in ends)}
+    # 親と学習の復習：ほかの回と同じ決まり。1問も正解していない回は白（DBの決まりと同じ）。メダルの字は「復」。
+    review=start.get('menu_id')==CM_PARENT_REVIEW_MENU
+    if review and correct<=0:grade='white'
+    row={'profile_id':profile,'source_app':'geometry','attempt_id':attempt_id,**({'category_key':'parent_review','category_label':'復習','stamp_char':'復','reading':'ふく'} if review else {'category_key':'geometry','category_label':'図形','stamp_char':'数','reading':'すう'}),'difficulty':start['difficulty_id'],'correct_count':correct,'total_count':total,'grade':grade,'finished_at':min(r['occurred_at'] for r in ends)}
     base,headers=config;r=request('POST',base.rsplit('/rest/v1/',1)[0]+'/rest/v1/chokomana_stamps',headers={**headers,'Prefer':'resolution=ignore-duplicates,return=minimal'},params={'on_conflict':'profile_id,source_app,attempt_id'},json=row,timeout=(4,12));r.raise_for_status()
     actual=cm_rest(config,'GET','/rest/v1/chokomana_stamps',request,params={'profile_id':'eq.'+profile,'source_app':'eq.geometry','attempt_id':'eq.'+attempt_id,'select':','.join(row),'limit':'1'})
     if not actual or any(str(actual[0].get(k))!=str(v) for k,v in row.items() if k!='finished_at'):raise ValueError('stamp confirmation conflict')
@@ -13826,6 +13950,8 @@ def main():
         state['response']['learning']={**identity,**state['response'].get('learning',{}),'linked':True,'profile_id':identity['profile_id']}
     plan_profile=identity.get('profile_id') or state.get('response',{}).get('learning',{}).get('profile_id')
     plan_launch=cm_verified_plan_assignment(state,plan_profile,'geometry',lambda p:cm_rest(config,'GET','/rest/v1/chokomana_launch_tickets',params=p)) if config else None
+    if plan_launch and plan_launch.get('menu_id')==CM_PARENT_REVIEW_MENU:
+        plan_launch=dict(plan_launch,review_targets=cm_parent_review_targets(config,state,plan_profile,plan_launch['plan_item_id']))
     if config and plan_profile and (state.get('level_gates_profile')!=plan_profile or state.get('level_gates_dirty') or state.get('level_gates_version')!=CM_STUDY_VERSION):
         try:
             state['level_gates']=cm_level_gates(config,plan_profile);state['level_gates_profile']=plan_profile;state['level_gates_dirty']=False;state['level_gates_version']=CM_STUDY_VERSION
