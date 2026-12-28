@@ -1537,7 +1537,7 @@ GEOMETRY_PREVIEW_JS = r"""<style>.cm-preview-banner{position:sticky;top:0;z-inde
 (function(){
  if(!window.CM_PREVIEW)return;
  document.documentElement.classList.add('cm-preview');
- let args=null,startedFor=null,pqBusy=false,pqDone=null;
+ let args=null,startedFor=null,pqBusy=false,pqDone=null,gradeOpen=false;
  const ruby=s=>String(s).replace(/\{([^|{}]+)\|([^{}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>');
  const banner=document.createElement('div');banner.className='cm-preview-banner';banner.setAttribute('role','status');
  banner.innerHTML=ruby('{確認|かくにん}モード：この{問題|もんだい}は{記録|きろく}されません');document.body.prepend(banner); window.addEventListener('message',e=>{if(e.source!==parent||e.data?.type!=='streamlit:render')return;const p=e.data.args?.preview_question;if(!p||!p.review_unit||document.getElementById('cmPreviewReview'))return;
@@ -1553,6 +1553,7 @@ GEOMETRY_PREVIEW_JS = r"""<style>.cm-preview-banner{position:sticky;top:0;z-inde
   const h=document.getElementById('homeBtn');if(h)h.hidden=true}
  render=function(){
   if(view==='question')return baseRender.apply(this,arguments);
+  if(gradeOpen)return; // 学年別チャレンジの1問を解いている間は、画面を置きかえない
   if(!window.CM_PREVIEW_SAFE)return panel('この{画面|がめん}では{確認|かくにん}モードを{使|つか}えません。',false);
   if(!args)return panel('{問題|もんだい}を{読|よ}み{込|こ}んでいます…',false);
   if(!args.found)return panel('この{問題|もんだい}は{見|み}つかりませんでした。',false);
@@ -1562,6 +1563,11 @@ GEOMETRY_PREVIEW_JS = r"""<style>.cm-preview-banner{position:sticky;top:0;z-inde
   return panel('{問題|もんだい}を{準備|じゅんび}しています…',false)};
  function go(){
   if(!window.CM_PREVIEW_SAFE||!args||!args.found||!booted||startedFor===args.id)return;
+  // 学年別チャレンジの問題（みまもりの「親と学習しようリスト」から）は、その画面で1問だけ出す。
+  if(args.grade_question){startedFor=args.id;const app=document.getElementById('app');app.replaceChildren();
+   const h=document.getElementById('homeBtn');if(h)h.hidden=true;
+   gradeOpen=true;
+   if(!g3test.one(app,args.bank_id,()=>{gradeOpen=false;render()})){gradeOpen=false;args={...args,found:false};render()}return}
   // 親への質問：問題を出す前に「どこが難しかった？／何を知りたい？」を声で聞く（終わったら go() にもどる）。
   if(window.cmParentQuestion&&pqDone!==args.id&&BANK.some(x=>x.id===args.bank_id)){if(!pqBusy){pqBusy=true;const id=args.id;cmParentQuestion.before(id,()=>{pqBusy=false;pqDone=id;go()},{mount:c=>{const w=document.querySelector('.wrap');if(w)w.prepend(c);else banner.after(c)},resize:()=>{try{resize()}catch(e){}}})}return}
   const q=BANK.find(x=>x.id===args.bank_id);startedFor=args.id;
@@ -9948,11 +9954,15 @@ const g3test=(()=>{
   try{if(st.embed){if(typeof resize==='function')resize();setTimeout(()=>g3scroll(app),200)}else{window.scrollTo(0,0);if(typeof resize==='function')resize()}}catch(e){}}
  let embedClose=null;
  function embed(el,id,onClose,focus){const i=U.findIndex(u=>u.id===id);if(i<0)return false;embedClose=onClose;st={view:'learn',u:i,step:focus?focus.step:0,embed:true,focus:focus||null};show(el);return true}
+ // 確認モード：学年別チャレンジの1問だけを出す（記録しない）。
+ function one(el,qid,onClose){const i=U.findIndex(u=>u.problems.some(q=>q.id===qid));if(i<0)return false;const q=U[i].problems.find(x=>x.id===qid);
+  if(q.choices)q.choicesOrder=q.fixedOrder?q.choices.map((_,k)=>k):shuffle(q.choices.map((_,k)=>k));
+  embedClose=onClose;st={view:'q',u:i,qs:[q],i:0,score:0,done:false,ex:0,miss:[],embed:true,focus:null,attempt:null};show(el);return true}
  // 今日やることの課題（geometry.grade.<単元> / geometry.grade_mix.g3_1）を開く。鍵があれば開かない。
  function openMenu(app,menu){const m=String(menu||'');if(g3Locked(m))return false;
   if(m.startsWith('geometry.grade.')){const i=U.findIndex(u=>G3_MENU(u)===m&&u.grade!=='復習');if(i<0)return false;st={view:'learn',u:i,step:0,grade:U[i].grade};show(app);return true}
   const r=/^geometry\.grade_mix\.g(\d)_([123])$/.exec(m);if(!r)return false;const g='小'+r[1];if(!U.some(u=>u.grade===g))return false;st={view:'list',grade:g};return startMix(app,g,+r[2],true)}
- return {show,embed,openMenu,idle:()=>st.view==='list',reset(){g3Abandon();st={view:'list'};embedClose=null},units:U,_scene:scene};
+ return {show,embed,one,openMenu,idle:()=>st.view==='list',reset(){g3Abandon();st={view:'list'};embedClose=null},units:U,_scene:scene};
 })();
 '''
 G3_EXTRA_RUBY = '''{試験|しけん}
@@ -14471,7 +14481,9 @@ def cm_preview_args(preview):
     snap = preview.get('snapshot') if isinstance(preview.get('snapshot'), dict) else {}
     q = snap.get('question') if isinstance(snap.get('question'), dict) else {}
     bank_id = str(q.get('id') or '')
-    return {'id': preview['id'], 'found': bool(preview.get('found')) and any(x.get('id') == bank_id for x in BANK), 'bank_id': bank_id,
+    in_bank = any(x.get('id') == bank_id for x in BANK)
+    grade = not in_bank and any(x.get('id') == bank_id for u in G3_UNITS for x in u['problems'])
+    return {'id': preview['id'], 'found': bool(preview.get('found')) and (in_bank or grade), 'bank_id': bank_id, 'grade_question': grade,
             'review_unit': str(snap.get('review_unit') or ''), 'review_cause': str(snap.get('review_cause') or '')}
 
 
