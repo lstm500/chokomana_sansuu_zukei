@@ -5617,6 +5617,9 @@ function cmParentReviewSync(q){if(q){topic=q.topic;calculationChallenge=!!q.is_c
 function cmParentReviewQuestions(targets){
  const out=[],used=new Set();
  for(const t of targets){
+  // 学年別チャレンジの問題（みまもりで教えたもの）
+  const gq=g3test.pick(String(t.bank_id||''),used);
+  if(gq){used.add(gq.id);out.push(cmGradeReviewQuestion(gq));if(out.length>=6)break;continue}
   const base=BANK.find(q=>q.id===t.bank_id),family=base?base.family:t.family;
   if(!family)continue;
   const pool=BANK.filter(q=>q.family===family&&(!base||q.topic===base.topic)&&!used.has(q.id));
@@ -5629,6 +5632,23 @@ function cmParentReviewQuestions(targets){
   if(out.length>=6)break;
  }
  return out;
+}
+// 学年別チャレンジの1問を、復習の回の1問として扱うための入れ物。記録の問題番号・版は学年別チャレンジのものを使う。
+function cmGradeReviewQuestion(gq){
+ const id='grade:'+gq.id,fam=gq.cm_qid.split('.').slice(0,3).join('.');
+ geometryLearning.info().question_meta[id]={question_id:gq.cm_qid,question_family_id:fam,skill_ids:[fam],related_material_id:null,choice_order:[],content_version:CM_TEST_VERSION};
+ return {id,cm_grade:gq,family:'grade_challenge',topic:'mixed',ui:'grade',visual:'',prompt:String(gq.q).replace(/\{([^|{}]+)\|[^{}]+\}/g,'$1'),hints:[],params:{},choices:[],answer:null,skill:'',learning:{}};
+}
+function cmGradeReviewShow(){
+ const q=queue[index],gq=q.cm_grade,at=Date.now();
+ cancelAnimationFrame(anim);try{stopVoice()}catch(e){}
+ partitionState=null;selection=null;reasonSelection=null;checked=false;hint=false;hintStep=0;assistState=null;assistPending=null;usedHint=false;activity=freshActivity();started=at;view='question';
+ geometryLearning.prepareQuestion();
+ $('#homeBtn').hidden=false;$('#cmHomeNav').hidden=true;$('#app').replaceChildren();
+ g3test.review($('#app'),gq,{pos:index+1,total:queue.length,
+  answer(value,ok){if(checked)return;checked=true;geometryLearning.gradeResponse(value,ok);round.push({question_id:q.id,correct:ok,hint_used:false})},
+  next(){try{stopVoice()}catch(e){}index++;if(index>=queue.length)navigate('result');else newQuestion()}});
+ q._mounted=true;geometryLearning.presented();scrollQuestionTop();
 }
 function cmStartParentReview(a){
  const qs=cmParentReviewQuestions(a.review_targets);
@@ -5661,12 +5681,30 @@ function cmApplyGeometryPlan(a){""")
          "category_id:context.menu_id===CM_PARENT_REVIEW_MENU?'parent_review':'geometry',difficulty_id:context.level,progression_group_id:context.menu_id===CM_PARENT_REVIEW_MENU?'geometry.parent_review':String(context.menu_id).startsWith('geometry.calc.')?'geometry.calculation':'geometry.course',")
     swap("emit('item_presented',{question_family_id:m.question_family_id,",
          "emit('item_presented',{...(context.menu_id===CM_PARENT_REVIEW_MENU?{parent_review:true}:{}),question_family_id:m.question_family_id,")
+    # 学年別チャレンジの問題は、その問題の版（CM_TEST_VERSION）と選択肢の並びで記録する。
+    swap("app_version:'19',content_version:launcher.content_version,attempt_id:context.attempt_id,",
+         "app_version:'19',content_version:launcher.question_meta[context.item?.source_question_id]?.content_version||launcher.content_version,attempt_id:context.attempt_id,")
+    swap("question_content_version:launcher.content_version,position:item.position",
+         "question_content_version:m.content_version||launcher.content_version,position:item.position")
+    swap("choice_order:cmChoiceIds(q,m),related_material_id:m.related_material_id,input_method:cmTypedQ(q)?'keypad':'choice',",
+         "choice_order:q.cm_grade?(q.cm_grade.cm_typed?[]:q.cm_grade.choicesOrder.map(c=>'c'+c)):cmChoiceIds(q,m),related_material_id:m.related_material_id,input_method:(q.cm_grade?q.cm_grade.cm_typed:cmTypedQ(q))?'keypad':'choice',")
+    swap(" function support(type,step,token,stage,provider=null){",
+         r""" function gradeResponse(value,correct){
+  if(!context?.item)return;closeClock();const gq=current().cm_grade,item=context.item,responseId=id();item.response_index++;context.answered++;
+  item.last_correct=!!correct;if(item.response_index===1)context.initial_answers[item.position]=!!correct;
+  emit('response_submitted',{response_id:responseId,response_index:item.response_index,substep_id:null,response_value:value,response_status:'answered',input_method:gq.cm_typed?'keypad':'choice',assessment_method:'automatic',is_correct:!!correct,correctness_basis:gq.cm_typed?'grade_challenge_typed_value':'grade_challenge_choice',rubric_id:null,rubric_version:null,evaluator_version:'geometry.grade.v1',support_before_response:structuredClone(item.support),answer_latency_ms:item.active_ms,timing_quality:context.partial?'partial':'complete',speech_status:'not_used',supersedes_response_id:null,reason_response:null,observed_error_code:null,inferred_error:null,latency_basis:'active_time_since_interactive_item_including_prompt_and_exploration'});
+  context.last_response_id=responseId;phase('feedback');
+ }
+ function support(type,step,token,stage,provider=null){""")
+    swap("return {testStart,testItem,", "return {gradeResponse,testStart,testItem,")
+    # 同期などで画面を描き直すときも、解いている途中の学年別チャレンジの問題は消さない。
+    swap("const cmOriginalRender=render;render=function(){", "const cmOriginalRender=render;render=function(){if(view==='question'&&current()?.cm_grade)return;")
     # ふだんの回を始めたら、復習の状態を消す。
     swap("const cmOriginalStart=start;start=function(k){geometryLearning.begin(k,mode);",
          "const cmOriginalStart=start;start=function(k){cmParentReviewActive=false;cmParentReviewNext=false;geometryLearning.begin(k,mode);")
     # 問題ごとに、その問題の級の表示・動きに切り替える。
     swap("const cmOriginalQuestion=newQuestion;newQuestion=function(){geometryLearning.prepareQuestion();",
-         "const cmOriginalQuestion=newQuestion;newQuestion=function(){if(cmParentReviewOn())cmParentReviewSync(queue[index]);geometryLearning.prepareQuestion();")
+         "const cmOriginalQuestion=newQuestion;newQuestion=function(){if(queue[index]?.cm_grade){cmGradeReviewShow();return}if(cmParentReviewOn())cmParentReviewSync(queue[index]);geometryLearning.prepareQuestion();")
     # 修了・卒業認定した問題が入っていても、復習の回は止めない。
     swap("function cmGraduationCheckActive(){\n", "function cmGraduationCheckActive(){\n if(cmParentReviewOn())return false;\n")
     # 結果の画面：見出しを「復習」にし、「もう一度」は出さない（同じ日の復習は1回）。
@@ -6930,6 +6968,8 @@ def cm_int(v,low=0,high=31536000000,nullable=False):
 def cm_parent_review_unit(q):
     """復習の回の1問に付ける「元の級」（正答率を元の級で数えるため）。"""
     unit=next(iter(q.get('menu_ids') or []),None)
+    if q.get('grade_challenge'):  # 学年別チャレンジ（ふだんの回と同じ単元・分類で数える）
+        return {'parent_review':True,'unit_menu_id':unit,'unit_category_id':'geometry_test','unit_difficulty_id':q.get('difficulty_id'),'unit_progression_group_id':unit}
     menu=next((e['payload'] for e in CM_CATALOG if e['entry_type']=='menu' and e['entry_id']==unit),{})
     return {'parent_review':True,'unit_menu_id':unit,'unit_category_id':menu.get('category_id'),
             'unit_difficulty_id':menu.get('difficulty_id') or q.get('difficulty_id'),'unit_progression_group_id':menu.get('progression_group_id')}
@@ -9903,8 +9943,8 @@ const g3test=(()=>{
  function norm(v){return String(v??'').normalize('NFKC').replace(/\s/g,'')}
  function question(app){if(st.mix)st.u=st.qs[st.i]._u;const u=U[st.u],q=st.qs[st.i],b=head(app,st.mix?(st.mix.g.replace('小','{小|しょう}')+' '+MIX_NAME[st.mix.L]+'まとめテスト'):u.title,'list');
   const fields=q.choices?`<div class="g3choices">${q.choicesOrder.map(c=>`<button type="button" data-c="${c}">${R(q.choices[c])}</button>`).join('')}</div>`:`<div class="g3fields">${q.fields.map((f,k)=>`<label>${f.pre?`<span>${R(f.pre)}</span>`:''}<input inputmode="${f.text?'text':'decimal'}" data-f="${k}" autocomplete="off" maxlength="9">${f.unit?`<span>${R(f.unit)}</span>`:''}</label>`).join('')}</div>`;
-  b.innerHTML=`${st.mix?'':`<div class="g3tabs"><button type="button" id="g3toL">${R('まなぶ')}</button><button class="on">${R('{問題|もんだい}')}</button></div>`}<div class="g3card"><div class="g3step">${R('{問題|もんだい}')} ${st.i+1} / ${st.qs.length}${st.mix?`　<span class="g3mixunit">${R(u.title)}</span>`:''}</div><p class="g3text g3q">${R(q.q)}</p>${scene(q.fig)}${fields}<div class="g3btns"><button type="button" id="g3say">🔊 ${R('{聞|き}く')}</button><button type="button" class="primary" id="g3check" disabled>${R('{答|こた}え{合|あ}わせ')}</button></div><div id="g3fb"></div></div>`;
-  if(!st.mix)b.querySelector('#g3toL').onclick=()=>{st={view:'learn',u:st.u,step:st.focus?st.focus.step:0,embed:st.embed,focus:st.focus};show(app)};b.querySelector('#g3say').onclick=()=>say(q.q);
+  if(st.rv)app.querySelector('.g3back').hidden=true;b.innerHTML=`${st.mix||st.rv?'':`<div class="g3tabs"><button type="button" id="g3toL">${R('まなぶ')}</button><button class="on">${R('{問題|もんだい}')}</button></div>`}<div class="g3card"><div class="g3step">${st.rv?R('{復習|ふくしゅう}')+' ':''}${R('{問題|もんだい}')} ${st.rv?st.rv.pos:st.i+1} / ${st.rv?st.rv.total:st.qs.length}${st.mix?`　<span class="g3mixunit">${R(u.title)}</span>`:''}</div><p class="g3text g3q">${R(q.q)}</p>${scene(q.fig)}${fields}<div class="g3btns"><button type="button" id="g3say">🔊 ${R('{聞|き}く')}</button><button type="button" class="primary" id="g3check" disabled>${R('{答|こた}え{合|あ}わせ')}</button></div><div id="g3fb"></div></div>`;
+  if(!st.mix&&!st.rv)b.querySelector('#g3toL').onclick=()=>{st={view:'learn',u:st.u,step:st.focus?st.focus.step:0,embed:st.embed,focus:st.focus};show(app)};b.querySelector('#g3say').onclick=()=>say(q.q);
   if(st.attempt&&!st.done){st.occ=st.occ||{};if(!st.occ[st.i]){try{st.occ[st.i]=geometryLearning.testItem(st.attempt,q,st.i+1)||'-'}catch(e){st.occ[st.i]='-'}}}
   let pick=null;const chk=b.querySelector('#g3check');
   b.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{if(st.done)return;pick=+x.dataset.c;b.querySelectorAll('[data-c]').forEach(y=>y.classList.toggle('sel',y===x));chk.disabled=false});
@@ -9913,6 +9953,7 @@ const g3test=(()=>{
   chk.onclick=()=>{if(st.done)return;st.done=true;let ok,key;
    if(q.choices){ok=pick===q.answer;key='c'+pick}else{const vals=[...b.querySelectorAll('[data-f]')].map(y=>norm(y.value));ok=vals.every((v,k)=>v===norm(q.fields[k].ans)||(!q.fields[k].text&&v!==''&&Number(v)===Number(q.fields[k].ans)));key=vals.map(v=>q.fields[0].text?v:String(Number(v))).join(',')}
    if(st.attempt){try{geometryLearning.testResponse(st.attempt,q,q.choices?{choice_id:'c'+pick}:{choice_id:'answer',values:[...b.querySelectorAll('[data-f]')].map(y=>norm(y.value).slice(0,20))},ok)}catch(e){}}
+   if(st.rv)st.rv.answer(q.choices?{choice_id:'c'+pick}:{choice_id:'answer',values:[...b.querySelectorAll('[data-f]')].map(y=>norm(y.value).slice(0,20))},ok);
    let dg=null;if(ok)st.score++;else if(st.mix){dg=g3diagFinal(q,key,[...b.querySelectorAll('[data-f]')].map(y=>norm(y.value)));st.miss.push({u:q._u,q:q.id,d:dg})}b.querySelectorAll('[data-f]').forEach(y=>y.disabled=true);b.querySelectorAll('[data-c]').forEach(y=>y.disabled=true);chk.hidden=true;
    const miss=ok?'':(q.traps&&q.traps[key])||q.generic||'';st.ex=0;
    const fb=b.querySelector('#g3fb');
@@ -9920,14 +9961,14 @@ const g3test=(()=>{
    const draw=()=>{let t=0,body='';
     q.explain.forEach((e,k)=>{const textAt=t;const fig=scene(e.scene,t+.4);t=Math.max(D,t+.6)+.4;
      body+=`<div class="g3exblock a" style="--d:${textAt.toFixed(2)}s"><p class="g3text">${R(e.text)}</p>${fig}</div>`});
-    fb.innerHTML=`<div class="g3fb ${ok?'ok':'ng'}"><strong>${ok?'せいかい！':'ざんねん！'}</strong>${ok?'':`<p class="g3ans">${R('{答|こた}えは')} <b>${R(q.answerText)}</b></p>`}${miss?`<p class="g3miss">${R(miss)}</p>`:''}${dg?g3diagBox(dg,q._u):''}<div class="g3exstep">${R('{解説|かいせつ}')}</div>${body}${q.check?`<p class="g3check a" style="--d:${t.toFixed(2)}s"><b>たしかめ</b>　${R(q.check)}</p>`:''}<div class="g3btns"><button type="button" id="g3exAgain">${R('もう{一度|いちど}{動|うご}かす')}</button><button type="button" class="primary" id="g3nextQ">${st.i<st.qs.length-1?R('つぎの{問題|もんだい}')+' ▶':R('おわる')}</button></div></div>`;
+    fb.innerHTML=`<div class="g3fb ${ok?'ok':'ng'}"><strong>${ok?'せいかい！':'ざんねん！'}</strong>${ok?'':`<p class="g3ans">${R('{答|こた}えは')} <b>${R(q.answerText)}</b></p>`}${miss?`<p class="g3miss">${R(miss)}</p>`:''}${dg?g3diagBox(dg,q._u):''}<div class="g3exstep">${R('{解説|かいせつ}')}</div>${body}${q.check?`<p class="g3check a" style="--d:${t.toFixed(2)}s"><b>たしかめ</b>　${R(q.check)}</p>`:''}<div class="g3btns"><button type="button" id="g3exAgain">${R('もう{一度|いちど}{動|うご}かす')}</button><button type="button" class="primary" id="g3nextQ">${(st.rv?st.rv.pos<st.rv.total:st.i<st.qs.length-1)?R('つぎの{問題|もんだい}')+' ▶':R('おわる')}</button></div></div>`;
     fb.querySelector('#g3exAgain').onclick=()=>draw();g3diagWire(fb,app);
     // 解説が出る場所へ自動で移動し、段が現れるたびに追いかける（見切れたまま進まないように）。
     g3clear();const blocks=[...fb.querySelectorAll('.g3exblock')],tail=fb.querySelector('.g3check')||fb.querySelector('#g3nextQ');
     g3timers.push(setTimeout(()=>g3scroll(fb.querySelector('.g3fb')),250));
     blocks.forEach((el,k)=>{if(k)g3timers.push(setTimeout(()=>g3scroll(el,false,true),parseFloat(el.style.getPropertyValue('--d'))*1000+150))});
     if(tail)g3timers.push(setTimeout(()=>g3scroll(tail,true,true),t*1000+300));
-    fb.querySelector('#g3nextQ').onclick=()=>{st.i++;st.done=false;if(st.i>=st.qs.length){st.view='result'}show(app)};
+    fb.querySelector('#g3nextQ').onclick=()=>{if(st.rv){const rv=st.rv;st={view:'list'};rv.next();return}st.i++;st.done=false;if(st.i>=st.qs.length){st.view='result'}show(app)};
     try{if(typeof resize==='function')resize()}catch(e){}};
    draw();say((ok?'せいかい！':'ざんねん！答えは'+P(q.answerText)+'。'+P(miss)+(dg?P(g3diagSay(dg)):''))+q.explain.map(e=>P(e.text)).join('')+(q.check?'確かめ。'+P(q.check):''));
   };
@@ -9958,11 +9999,18 @@ const g3test=(()=>{
  function one(el,qid,onClose){const i=U.findIndex(u=>u.problems.some(q=>q.id===qid));if(i<0)return false;const q=U[i].problems.find(x=>x.id===qid);
   if(q.choices)q.choicesOrder=q.fixedOrder?q.choices.map((_,k)=>k):shuffle(q.choices.map((_,k)=>k));
   embedClose=onClose;st={view:'q',u:i,qs:[q],i:0,score:0,done:false,ex:0,miss:[],embed:true,focus:null,attempt:null};show(el);return true}
+ // 復習-算数：教えた問題と同じ単元・同じ解き方（kind）の、できれば別の問題を1問選ぶ。
+ function pick(qid,used){const u=U.find(u=>u.problems.some(q=>q.id===qid));if(!u)return null;const base=u.problems.find(q=>q.id===qid);
+  const free=u.problems.filter(q=>q.cm_qid&&!used.has(q.id)),same=free.filter(q=>q.kind===base.kind&&q.id!==qid);
+  const from=same.length?same:free.filter(q=>q.id===qid);return from.length?shuffle(from)[0]:null}
+ // 復習-算数の1問を出す。rv＝{pos,total,answer(value,ok),next()}。まなぶ・タブ・もどるは出さない（答えを見る前に解くため）。
+ function review(el,q,rv){if(q.choices)q.choicesOrder=q.fixedOrder?q.choices.map((_,k)=>k):shuffle(q.choices.map((_,k)=>k));
+  st={view:'q',u:q._u,qs:[q],i:0,score:0,done:false,ex:0,miss:[],attempt:null,rv};show(el)}
  // 今日やることの課題（geometry.grade.<単元> / geometry.grade_mix.g3_1）を開く。鍵があれば開かない。
  function openMenu(app,menu){const m=String(menu||'');if(g3Locked(m))return false;
   if(m.startsWith('geometry.grade.')){const i=U.findIndex(u=>G3_MENU(u)===m&&u.grade!=='復習');if(i<0)return false;st={view:'learn',u:i,step:0,grade:U[i].grade};show(app);return true}
   const r=/^geometry\.grade_mix\.g(\d)_([123])$/.exec(m);if(!r)return false;const g='小'+r[1];if(!U.some(u=>u.grade===g))return false;st={view:'list',grade:g};return startMix(app,g,+r[2],true)}
- return {show,embed,one,openMenu,idle:()=>st.view==='list',reset(){g3Abandon();st={view:'list'};embedClose=null},units:U,_scene:scene};
+ return {show,embed,one,pick,review,openMenu,idle:()=>st.view==='list',reset(){g3Abandon();st={view:'list'};embedClose=null},units:U,_scene:scene};
 })();
 '''
 G3_EXTRA_RUBY = '''{試験|しけん}
