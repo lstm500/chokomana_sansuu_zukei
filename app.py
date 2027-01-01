@@ -5191,7 +5191,7 @@ def _cm_text_frontend(frontend):
     assert frontend.count(anchor) == 1, 'cm text speech anchor'
     frontend = frontend.replace(anchor, anchor + "\n if(window.cmText)input=cmText.speech(String(input??''));", 1)
     cut = frontend.index('<script>')
-    return (frontend[:cut] + '<script>(d=>{window.CM_TEXT_TABLE=d.t;window.CM_TEXT_WORDS=d.w})(' + table + ');</script>\n<script>' + CM_TEXT_JS + '</script>\n' + frontend[cut:])
+    return (frontend[:cut] + '<script>(d=>{window.CM_TEXT_TABLE=d.t;window.CM_TEXT_WORDS=d.w;Object.assign(d.t,' + json.dumps(GEOMETRY_ZANNEN_TEXT, ensure_ascii=False) + ')})(' + table + ');</script>\n<script>' + CM_TEXT_JS + '</script>\n' + frontend[cut:])
 
 
 # ── 速すぎる回答への注意（2026-12-28、ちょこまな共通） ──────────────────────────────
@@ -5781,9 +5781,27 @@ function cmApplyGeometryPlan(a){""")
     return frontend
 
 
+# 「不正解」と言わず「残念」と出す（2027-01-01、ちょこまな共通）：設定と復習の説明文。判定の見出し・読み上げは以前から「ざんねん！」。
+GEOMETRY_ZANNEN_PATCHES = [
+    ("review:`不正解・ヒント使用の問題を優先し、", "review:`残念だった問題・ヒント使用の問題を優先し、"),
+    ("。不正解のときは解説を読みます。", "。残念のときは解説を読みます。"),
+]
+GEOMETRY_ZANNEN_TEXT = {
+    "残念だった問題・ヒント使用の問題を優先し、": "{残念|ざんねん}だった{問題|もんだい}・ヒント{使用|しよう}の{問題|もんだい}を{優先|ゆうせん}し、",
+    "正解のときは「せいかい！」のみ。残念のときは解説を読みます。次の問題へはボタンで進みます。": "{正解|せいかい}のときは「{正解|せいかい}！」のみ。{残念|ざんねん}のときは{解説|かいせつ}を{読|よ}みます。{次|つぎ}の{問題|もんだい}へはボタンで{進|すす}みます。",
+}
+
+def _geometry_zannen_frontend(frontend):
+    for before, after in GEOMETRY_ZANNEN_PATCHES:
+        assert frontend.count(before) == 1, 'geometry zannen: ' + before[:40]
+        frontend = frontend.replace(before, after, 1)
+    return frontend
+
+
 @st.cache_resource(max_entries=4)
 def _geometry_component(packed_html, source_stamp, content_version):
     frontend = __import__('zlib').decompress(__import__('base64').b64decode(packed_html)).decode()
+    frontend = _geometry_zannen_frontend(frontend)
     frontend = _cm_parent_question_frontend(frontend)
     marker = '// Spatial puzzles use the same answer, retry, hint and history flow as other questions.'
     frontend = frontend.replace(marker, PAPER_FOLD_JS + '\n' + FIGURE_COMPARISON_JS + '\n' + marker, 1)
