@@ -7204,8 +7204,15 @@ def cm_verified_profile(session,config,credential,request=requests.request):
         if not ticket:raise
         result=cm_rest(config,'POST','/rest/v1/rpc/chokomana_claim_learning_device',request,json={'p_source_app':'geometry','p_device_hash':device_hash,'p_ticket_hash':None})
         if not result:raise
-        old=cm_rest(config,'GET','/rest/v1/chokomana_launch_tickets',request,params={'ticket_hash':'eq.'+hashlib.sha256(ticket.encode()).hexdigest(),'profile_id':'eq.'+str(result),'source_app':'eq.geometry','expires_at':'gt.'+datetime.now(timezone.utc).isoformat(),'select':'used_at','limit':'1'})
-        if not old or not old[0].get('used_at'):raise
+        # 期限切れ・使用済みのリンクで開いたときも、この端末が同じ子に連携済みなら端末の連携で続ける。
+        # （前は期限切れのリンクで開くと、そのタブでは本人確認が通らず、記録が端末に残ったまま送られなかった。）
+        # まだ使えるリンクの確認に失敗しただけのとき（通信の失敗など）は、これまでどおりやり直す。
+        old=cm_rest(config,'GET','/rest/v1/chokomana_launch_tickets',request,params={'ticket_hash':'eq.'+hashlib.sha256(ticket.encode()).hexdigest(),'profile_id':'eq.'+str(result),'source_app':'eq.geometry','select':'used_at,expires_at','limit':'1'})
+        if not old:raise
+        if not old[0].get('used_at'):
+            try:alive=datetime.fromisoformat(str(old[0].get('expires_at')).replace('Z','+00:00'))>datetime.now(timezone.utc)
+            except (ValueError,TypeError):alive=True
+            if alive:raise
 
     if ticket:session.pop('learning_launch_ticket',None)
     return str(result) if result else None
